@@ -6,8 +6,8 @@ import { noise2 } from './land.js';
 import { clamp, rng } from './util.js';
 
 const SPECIES = ['camphor', 'fig', 'laurel', 'young', 'bamboo', 'betel', 'cedar', 'cypress'];
-const LOW = ['bush', 'fern', 'silver'];
-const VIEWS = 8, TILE = 128, CELL = 256;
+const LOW = ['bush', 'fern', 'silver', 'crofton', 'weed', 'grass'];
+const VIEWS = 8, TILE = 128;
 
 export async function loadTrees() {
   const glb = await new GLTFLoader().parseAsync(await bytes('assets/trees.glb'), '');
@@ -34,17 +34,25 @@ function sway(s) {
 export class Forest {
   constructor(renderer, scene, land, data, geos, opt) {
     this.land = land; this.opt = opt; this.geos = geos;
+    this.near3d = { value: opt.near }; // inside this distance trees are meshes, beyond it pictures
     this.group = new THREE.Group();
     scene.add(this.group);
-    const leafTex = tex('foliage.png', { repeat: false, flip: false });
+    this.cell = opt.card; // pixels of one billboard picture
+    const leafTex = tex('foliage.webp', { repeat: false, flip: false }), leafN = tex('foliage_n.webp', { repeat: false, flip: false, srgb: false });
     const barkTex = tex('bark.jpg'), barkN = tex('bark_n.jpg', { srgb: false });
-    this.leaf = wire(new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.42, alphaToCoverage: opt.msaa > 0, side: THREE.DoubleSide, vertexColors: true, roughness: 0.62, envMapIntensity: 0.5 }), (s) => {
+    this.leaf = wire(new THREE.MeshStandardMaterial({ map: leafTex, normalMap: leafN, alphaTest: 0.42, alphaToCoverage: opt.msaa > 0, side: THREE.DoubleSide, vertexColors: true, roughness: 0.62, envMapIntensity: 0.5 }), (s) => {
       sway(s);
       s.fragmentShader = s.fragmentShader
-        .replace('#include <color_fragment>', 'float expo=vColor.r; diffuseColor.rgb*=1.25*mix(.26,1.05,expo);')
+        .replace('#include <color_fragment>', `float expo=vColor.r; diffuseColor.rgb*=mix(.26,1.,expo)*mix(vec3(.95),vec3(1.02,1.08,.86),smoothstep(-.02,.03,diffuseColor.g-diffuseColor.r));
+          { vec3 fn=normalize(cross(dFdx(vWP),dFdy(vWP))); diffuseColor.a*=mix(1.,smoothstep(.06,.34,abs(dot(fn,normalize(vWP-uCam)))),step(.5,vColor.g)); } // sprays seen edge-on would show as streaks`)
         .replace('#include <alphatest_fragment>', '{ float cut=.42-.12*smoothstep(8.,60.,distance(vWP,uCam)); diffuseColor.a=clamp((diffuseColor.a-cut)/max(fwidth(diffuseColor.a),.0001)+.5,0.,1.); if(diffuseColor.a<.04) discard; }')
         .replace('#include <normal_fragment_begin>', 'float faceDirection=1.; vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;')
-        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.directSpecular*=.16; reflectedLight.indirectSpecular*=.4;') // no white glare at grazing angles
+        .replace('#include <normal_fragment_maps>', `{ // tilt of the single leaf inside the spray
+          vec3 dx=dFdx(-vViewPosition), dy=dFdy(-vViewPosition); vec2 ux=dFdx(vNormalMapUv), uy=dFdy(vNormalMapUv);
+          vec3 tx=dx*uy.y-dy*ux.y, ty=dy*ux.x-dx*uy.x; float l=max(max(dot(tx,tx),dot(ty,ty)),1e-20); tx/=sqrt(l); ty/=sqrt(l);
+          if(ux.x*uy.y-ux.y*uy.x<0.){ tx=-tx; ty=-ty; }
+          vec3 m=texture2D(normalMap,vNormalMapUv).xyz*2.-1.; normal=normalize(normal+(tx*m.x+ty*m.y)*.6); }`)
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.directSpecular*=.10; reflectedLight.indirectSpecular*=.25;') // no white glare at grazing angles
         .replace('#include <opaque_fragment>', `
           { // light passing through thin leaves
             float back=pow(max(dot(normalize(vWP-uCam),uSunDir),0.),3.)*.24+.04;
@@ -59,10 +67,10 @@ export class Forest {
 
     this.inst = {};
     for (const n of [...SPECIES, ...LOW]) {
-      const cap = LOW.includes(n) ? 1500 : 420, parts = [];
+      const cap = n === 'grass' ? 2600 : LOW.includes(n) ? 1500 : 420, parts = [];
       for (const [k, g] of Object.entries(geos[n])) {
         const m = new THREE.InstancedMesh(g, k === 'leaf' ? this.leaf : this.bark, cap);
-        m.count = 0; m.castShadow = !LOW.includes(n) || opt.near > 80; m.receiveShadow = true; m.frustumCulled = false;
+        m.count = 0; m.castShadow = !LOW.includes(n) || (opt.near > 80 && n !== 'grass' && n !== 'weed'); m.receiveShadow = true; m.frustumCulled = false;
         if (k === 'leaf') m.customDepthMaterial = depth;
         this.group.add(m);
         parts.push(m);
@@ -78,7 +86,7 @@ export class Forest {
 
   /** Photograph each species from eight sides into an albedo atlas and a normal atlas. */
   #bake(renderer, leafTex, barkTex) {
-    const w = VIEWS * CELL, h = SPECIES.length * CELL;
+    const CELL = this.cell, w = VIEWS * CELL, h = SPECIES.length * CELL;
     const make = () => {
       const t = new THREE.WebGLRenderTarget(w, h, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
       t.texture.anisotropy = 4;
@@ -95,7 +103,7 @@ export class Forest {
       const mats = [0, 1].map((mode) => ['leaf', 'bark'].map((k) => new THREE.ShaderMaterial({
         side: THREE.DoubleSide, uniforms: { t: { value: k === 'leaf' ? leafTex : barkTex } },
         vertexShader: 'attribute vec4 color; varying vec2 u; varying vec3 n; varying float e; void main(){ u=uv; n=normal; e=color.r; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-        fragmentShader: `uniform sampler2D t; varying vec2 u; varying vec3 n; varying float e; void main(){ vec4 c=texture2D(t,u); ${k === 'leaf' ? 'if(c.a<.4) discard; c.rgb*=1.25*mix(.26,1.05,e);' : ''}
+        fragmentShader: `uniform sampler2D t; varying vec2 u; varying vec3 n; varying float e; void main(){ vec4 c=texture2D(t,u); ${k === 'leaf' ? 'if(c.a<.4) discard; c.rgb*=mix(.26,1.,e)*mix(vec3(.95),vec3(1.02,1.08,.86),smoothstep(-.02,.03,c.g-c.r));' : ''}
           gl_FragColor=vec4(${mode ? 'normalize(n)*.5+.5' : 'pow(c.rgb,vec3(1./2.2))'},1.); }`,
       })));
       for (const mode of [0, 1]) {
@@ -128,12 +136,13 @@ export class Forest {
   }
 
   #cardMaterial() {
-    const NEAR = this.opt.near;
+    const CELL = this.cell;
     const m = new THREE.MeshStandardMaterial({ roughness: 0.8, envMapIntensity: 0.5, side: THREE.DoubleSide, alphaToCoverage: this.opt.msaa > 0 });
     wire(m, (s) => {
       s.uniforms.tSat = { value: this.sat };
       s.uniforms.atA = { value: this.atlas[0].texture };
       s.uniforms.atN = { value: this.atlas[1].texture };
+      s.uniforms.uNear = this.near3d;
       s.uniforms.directTint = U.uSunCol;
       s.uniforms.dims = { value: this.dim.map((d) => new THREE.Vector2(d.r, d.h)) };
       s.vertexShader = s.vertexShader
@@ -156,14 +165,14 @@ export class Forest {
           vSat=texture2D(tSat,vec2((iPos.x-(${MAP.x0}.))/${MAP.w}.,(iPos.z-(${MAP.z0}.))/${MAP.h}.)).rgb;
           vTone=iVar.z; vRot=iVar.y; vSeed=iVar.w;`);
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D atA,atN; uniform vec3 directTint; varying vec2 aUv,aUv2; varying float aMix,vTone,vRot,vDist,vSeed; varying vec3 vSat;')
+        .replace('#include <common>', '#include <common>\nuniform sampler2D atA,atN; uniform float uNear; uniform vec3 directTint; varying vec2 aUv,aUv2; varying float aMix,vTone,vRot,vDist,vSeed; varying vec3 vSat;')
         .replace('#include <map_fragment>', /* glsl */ `
           float dit=hash12(floor(gl_FragCoord.xy)+vSeed*17.);
-          if(vDist<${NEAR}. && dit>smoothstep(${NEAR - 9}.,${NEAR}.,vDist)) discard;
+          if(vDist<uNear && dit>smoothstep(uNear-9.,uNear,vDist)) discard;
           float mx=smoothstep(.2,.8,aMix); vec4 t0=mix(texture2D(atA,aUv),texture2D(atA,aUv2),mx);
           { float cut=mix(.42,.30,smoothstep(100.,600.,vDist)); diffuseColor.a=clamp((t0.a-cut)/max(fwidth(t0.a),.0001)+.5,0.,1.); if(diffuseColor.a<.04) discard; }
           diffuseColor.rgb=pow(t0.rgb,vec3(2.2))*mix(.78,1.22,vTone)*mix(vec3(1.),vec3(1.14,1.02,.72),step(.86,vTone)*.8);
-          diffuseColor.rgb*=mix(vec3(1.),clamp(vSat/vec3(.041,.074,.031),.45,2.2),.55*smoothstep(60.,320.,vDist));`)
+          diffuseColor.rgb*=mix(vec3(1.),clamp(vSat/vec3(.041,.074,.031),.55,1.45),.55*smoothstep(60.,320.,vDist));`)
         .replace('#include <normal_fragment_begin>', /* glsl */ `float faceDirection=1.;
           vec3 on=mix(texture2D(atN,aUv).xyz,texture2D(atN,aUv2).xyz,mx)*2.-1.; float cr=cos(vRot),sr=sin(vRot);
           on=normalize(vec3(on.x*cr+on.z*sr,on.y+.15,-on.x*sr+on.z*cr));
@@ -192,8 +201,8 @@ export class Forest {
       const stand = noise2(x * 0.011 + 40, z * 0.011), palm = noise2(x * 0.014 - 90, z * 0.014 + 7);
       let sp;
       if (stand > 0.70) sp = 4;
-      else if (palm > 0.74 && y < 760) sp = 5;
-      else if (y > 800 && noise2(x * 0.008, z * 0.008 + 50) > 0.52) sp = 6;
+      else if (palm > 0.79 && y < 760) sp = 5;
+      else if (y > 800 && noise2(x * 0.008, z * 0.008 + 50) > 0.68) sp = 6;
       else sp = edge ? [1, 3, 3, 0, 1, 3][Math.floor(b * 6)] : [0, 2, 0, 1, 2, 3][Math.floor(b * 6)];
       list.push({ x, y: y - 0.15, z, sp, s: 0.72 + 0.5 * c * (edge ? 0.8 : 1), rot: d * 6.283, tone: b * 0.5 + c * 0.5, seed: a });
     }
@@ -221,6 +230,9 @@ export class Forest {
     this.group.add(m);
     return { list, m };
   }
+
+  /** Fewer full meshes, for machines that cannot keep up. */
+  ease(k) { this.opt.near = Math.max(34, this.opt.near * k); this.opt.low = Math.max(16, this.opt.low * k); this.near3d.value = this.opt.near; this.near = null; }
 
   update(cx, cz, budget = 3) {
     const R = this.opt.reach, ti = Math.floor(cx / TILE), tj = Math.floor(cz / TILE), n = Math.ceil(R / TILE);
@@ -276,11 +288,27 @@ export class Forest {
         const y = this.land.height(x, z, info), d = info.d;
         if (d > 5.7 && d < 42 && !this.land.water(x, z) && !this.blocked?.(x, z) && this.land.coverAt(x, z, 2) < 0.7) {
           const tall = noise2(x * 0.02 + 11, z * 0.02 - 5), chance = d < 16 ? 0.62 : 0.34;
-          if (a < chance) e = [tall > 0.60 && b < 0.72 ? 'silver' : b < 0.42 ? 'bush' : 'fern', x, y, z, (tall > 0.6 ? 0.75 : 0.62) + 0.6 * c * (d < 7.5 ? 0.45 : 1), b * 40];
+          if (a < chance) e = [tall > 0.60 && b < 0.72 ? 'silver' : b < 0.38 ? 'bush' : b < 0.62 ? 'fern' : b < 0.86 ? 'crofton' : 'weed', x, y, z, (tall > 0.6 ? 0.75 : 0.62) + 0.6 * c * (d < 7.5 ? 0.45 : 1), b * 40];
         }
         this.lowCache.set(key, e);
       }
       if (e && Math.hypot(e[1] - cx, e[3] - cz) < R) put(...e);
+    }
+    // grass along the edge of the tarmac, thick enough to hide the seam
+    const G = Math.min(R, 26), gs = 0.5, gi = Math.floor((cx - G) / gs), gj = Math.floor((cz - G) / gs), gn = Math.ceil((2 * G) / gs);
+    this.grassCache ??= new Map();
+    if (this.grassCache.size > 90000) this.grassCache.clear();
+    for (let j = gj; j < gj + gn; j++) for (let i = gi; i < gi + gn; i++) {
+      const key = i * 1000003 + j;
+      let e = this.grassCache.get(key);
+      if (e === undefined) {
+        const r = rng(key), x = (i + r()) * gs, z = (j + r()) * gs, a = r(), b = r(), c = r();
+        e = null;
+        const y = this.land.height(x, z, info), d = info.d;
+        if (d > 4.75 && d < 9 && a < (d < 6 ? 0.8 : 0.5) && !this.land.water(x, z) && !this.blocked?.(x, z) && this.land.coverAt(x, z, 2) < 0.7) e = [b < 0.05 ? 'weed' : 'grass', x, y, z, (d < 5.4 ? 0.55 : 0.8) + 0.55 * c, b * 90];
+        this.grassCache.set(key, e);
+      }
+      if (e && Math.hypot(e[1] - cx, e[3] - cz) < G) put(...e);
     }
     for (const [k, parts] of Object.entries(this.inst)) for (const p of parts) { p.count = count[k]; p.instanceMatrix.needsUpdate = true; }
   }

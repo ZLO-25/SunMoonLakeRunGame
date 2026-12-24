@@ -1,10 +1,12 @@
 // One race: input, the clock, the body, the tables, the camera.
 import * as THREE from 'three';
-import { CUTOFFS, Field, SIGHTS, STATIONS } from './race.js';
+import { Field, makeRace } from './race.js';
 import { Body, ITEMS, airTemp, clock, wallClock } from './sim.js';
 import { clamp, lerp, smooth } from './util.js';
 
-const ME = { skin: 0xd6a07a, top: 0x0f8f96, bottom: 0x14171c, shoe: 0xff5a1f, cap: 0xf4f4f0, tall: 1, wide: 1 };
+const KIT = { top: 0x0f8f96, trim: 0xf4f4f0, shoe: 0xff5a1f, cap: 0xf4f4f0, glasses: false, bib: true, no: 2026, tall: 1, wide: 1 };
+const ME = { m: { ...KIT, who: 0, skin: 0xffeedd, bottom: 0x14171c, hair: 0x1a1512 }, f: { ...KIT, who: 4, skin: 0xfff2e6, bottom: 0x17233d, hair: 0x1a1512, cap: null } };
+const stride = (v) => (v < 0.4 ? 'stand' : v < 1.9 ? 'walk' : v < 2.9 ? 'jog' : 'run');
 
 export class Game {
   constructor(world, hud, sound) {
@@ -13,21 +15,31 @@ export class Game {
     this.yaw = 0; this.pitch = 0; this.real = 0; this.phase = 0; this.lane = this.wantLane = 1.6;
     this.keys = new Set();
     this.pos = new THREE.Vector3();
-    this.field = new Field(this.course);
+    this.choose('loop');
     this.#input();
     addEventListener('resize', () => world.resize());
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.mode === 'race') this.paused = true; });
   }
   dirSign() { return 1; }
 
-  start(level, speed) {
-    this.body = new Body(level);
-    this.speed = speed; this.effort = 0.82; this.gels = 4; this.mode = 'race'; this.count = 3.6;
+  /** Switch to the 29K loop or the full marathon before the start. */
+  choose(id) {
+    if (this.race?.id === id) return;
+    this.course.race = id;
+    this.race = makeRace(this.course, id);
+    this.field = new Field(this.course, id);
+    this.world.props.show(id);
+  }
+  start(level, speed, race = 'loop', runner = 'm') {
+    this.choose(race); this.runner = runner;
+    this.body = new Body(level, Math.random, race);
+    this.speed = speed; this.effort = 0.84; this.gels = 4; this.mode = 'race'; this.count = 3.6;
     this.splits = []; this.seen = new Set(); this.passed = new Set(); this.table = null; this.here = {}; this.yaw = this.pitch = 0; this.rank = 1;
     this.sound.start();
-    this.hud.race(this.course);
-    this.hud.sight(SIGHTS[0]);
-    this.seen.add(SIGHTS[0].name);
+    document.body.classList.remove('bare');
+    this.hud.race(this.course, this.race);
+    this.hud.sight(this.race.sights[0]);
+    this.seen.add(this.race.sights[0].name);
     this.draw(true);
   }
   setSpeed(v) { this.speed = v; }
@@ -43,6 +55,7 @@ export class Game {
       if (e.repeat) return;
       if (k === ' ') this.paused = !this.paused;
       if (k === 'c') this.first = !this.first;
+      if (k === 'h') document.body.classList.toggle('bare');
       if (k === 'g') this.gel();
       if (k === 'm') this.sound.on = !this.sound.on;
       if (k === 'z' || k === 'x') { const o = [1, 5, 12, 30], i = o.indexOf(this.speed); this.speed = o[clamp(i + (k === 'x' ? 1 : -1), 0, 3)]; }
@@ -91,8 +104,8 @@ export class Game {
     let r = this.speed;
     if (this.scenic) {
       const km = this.body.s / 1000;
-      for (const st of STATIONS) { const d = (st.km - km) * 1000; if (d > 0 && d < 160) r = Math.min(r, lerp(3, this.speed, d / 160)); }
-      for (const v of SIGHTS) { const d = Math.abs(v.km - km) * 1000; if (v.km > 0 && d < 260) r = Math.min(r, lerp(4, this.speed, smooth(90, 260, d))); }
+      for (const st of this.race.stations) { const d = (st.km - km) * 1000; if (d > 0 && d < 160) r = Math.min(r, lerp(3, this.speed, d / 160)); }
+      for (const v of this.race.sights) { const d = Math.abs(v.km - km) * 1000; if (v.km > 0 && d < 260) r = Math.min(r, lerp(4, this.speed, smooth(90, 260, d))); }
     }
     return Math.max(1, r);
   }
@@ -115,7 +128,7 @@ export class Game {
     while (left > 0) {
       const dt = Math.min(left, 0.5);
       left -= dt;
-      b.step(dt, this.effort, this.course.grade(b.s), airTemp(6.5 + b.t / 3600));
+      b.step(dt, this.effort, this.course.grade(b.s), airTemp(this.race.start + b.t / 3600));
       if (this.#marks()) return;
     }
     for (const e of b.events.splice(0)) {
@@ -125,19 +138,19 @@ export class Game {
   }
   /** Split times, tables, sights, cut-offs. Returns true when the race is over. */
   #marks() {
-    const b = this.body, km = b.s / 1000, spur = [1, 2].includes(this.course.locate(b.s).span);
+    const b = this.body, km = b.s / 1000, spur = [1, 2].includes(this.course.locate(b.s).span), end = this.race.total / 1000;
     this.wantLane = clamp(this.wantLane, spur ? 0.6 : -3.7, 3.7);
     const next = (this.splits.length + 1) * 5;
-    if (km >= next && next < 42) this.#split(next);
-    for (const v of SIGHTS) if (!this.seen.has(v.name) && km > v.km - 0.12) { this.seen.add(v.name); this.hud.sight(v); }
-    const st = STATIONS.find((q) => km > q.km - 0.03 && km < q.km + 0.045);
+    if (km >= next && next < end - 0.2) this.#split(next);
+    for (const v of this.race.sights) if (!this.seen.has(v.name) && km > v.km - 0.12) { this.seen.add(v.name); this.hud.sight(v); }
+    const st = this.race.stations.find((q) => km > q.km - 0.03 && km < q.km + 0.045);
     if (st && st !== this.table && st !== this.left) { this.table = st; this.here = {}; this.wantLane = 2.9; }
     if (!st) { if (this.table && !Object.keys(this.here).length) this.hud.say(`沒拿東西就離開了補給站 ${this.table.no}`); this.table = this.left = null; }
-    for (const c of CUTOFFS) if (!this.passed.has(c.km)) {
+    for (const c of this.race.cutoffs) if (!this.passed.has(c.km)) {
       if (b.t > c.limit) { this.#end(false, `在「${c.at}」被關門`, `${c.label} 的關門時間到了，你在 ${km.toFixed(1)} 公里處，收容車來接你。`); return true; }
-      if (km >= c.km) { this.passed.add(c.km); if (c.km < 42) this.hud.say(`通過${c.at}關門點，提早 ${clock(c.limit - b.t)}`); }
+      if (km >= c.km) { this.passed.add(c.km); if (c.km < end) this.hud.say(`通過${c.at}關門點，提早 ${clock(c.limit - b.t)}`); }
     }
-    if (b.s >= this.course.total) { b.s = this.course.total; this.#split(42.195); this.#end(true); return true; }
+    if (b.s >= this.course.total) { b.s = this.course.total; this.#split(end); this.#end(true); return true; }
     return false;
   }
   #split(km) {
@@ -153,13 +166,13 @@ export class Game {
     if (b.gly < 60) tips.push(`肝醣幾乎見底。這場燒掉約 ${Math.round(b.kcal)} 大卡，身體只存得下一部分，每 30 到 40 分鐘要補 20 到 30 克醣。`);
     if (b.dry > 0.025) tips.push('脫水超過體重 2.5%，心率會上升、配速會掉。每一站都喝一杯比渴了再灌有用。');
     if (b.na > 2.4) tips.push('流失的鈉補得不夠，抽筋風險變高。運動飲料、鹽、熱湯都能補。');
-    if (b.legs > 0.85) tips.push('雙腿耗損很重。30 公里前的長下坡如果衝太快，最後 9 公里的爬坡就要還。');
-    if (!ok) tips.push('最後 10 公里幾乎都在爬坡，前段要替它留時間。把強度往上調 3% 到 5%，或在補給站少停幾秒，都能多換幾分鐘。');
-    if (!tips.length) tips.push('配速和補給都很穩。想更快，可以把 26 到 32 公里的下坡放輕鬆，把力氣留給回程爬坡。');
-    const goal = b.level.goal;
-    if (ok) line = b.t <= goal ? `達成 ${clock(goal)} 的目標，在 ${wallClock(b.t)} 回到向山。` : `在 ${wallClock(b.t)} 回到向山，比目標慢 ${clock(b.t - goal)}。`;
+    if (b.legs > 0.85) tips.push(this.race.id === 'loop' ? '雙腿耗損很重。玄奘寺到頭社的長下坡如果衝太快，最後 3 公里的爬坡就要還。' : '雙腿耗損很重。30 公里前的長下坡如果衝太快，最後 9 公里的爬坡就要還。');
+    if (!ok) tips.push((this.race.id === 'loop' ? '頭社到隧道還要爬升約 150 公尺' : '最後 10 公里幾乎都在爬坡') + '，前段要替它留時間。把強度往上調 3% 到 5%，或在補給站少停幾秒，都能多換幾分鐘。');
+    if (!tips.length) tips.push(this.race.id === 'loop' ? '配速和補給都很穩。想更快，可以把玄奘寺之後的下坡放輕鬆，把力氣留給頭社之後的最後一段爬坡。' : '配速和補給都很穩。想更快，可以把 26 到 32 公里的下坡放輕鬆，把力氣留給回程爬坡。');
+    const goal = b.goal, loop = this.race.id === 'loop', at = wallClock(b.t, this.race.start);
+    if (ok) line = b.t <= goal ? `達成 ${clock(goal)} 的目標，在 ${at} 回到向山。` : `在 ${at} 回到向山，比目標慢 ${clock(b.t - goal)}。`;
     this.sound.chime(ok);
-    this.hud.finish({ ok, title, line, t: b.t, s: b.s, rank: this.field.rank(b.s, b.t), kcal: b.kcal, splits: this.splits, taken: b.taken, tips });
+    this.hud.finish({ ok, title, line, t: b.t, s: b.s, rank: this.field.rank(b.s), size: this.field.size, kcal: b.kcal, splits: this.splits, taken: b.taken, tips });
   }
 
   // ---------- picture ----------
@@ -167,19 +180,19 @@ export class Game {
     const c = this.course, out = [], me = this.pos, t = this.body?.t ?? -30, q = {}, eye = this.world.camera.position;
     this.field.update(t);
     for (const p of this.field.people) {
-      if (p.s >= (p.half ? c.total29 : c.total) - 1) continue;
+      if (p.s >= (p.half ? c.total29 : c.full) - 1) continue;
       let s = p.s;
       if (t < p.start) s = Math.max(0, 2 - p.start * 0.28 % 60); // queueing behind the line
-      const loc = p.half ? c.locate29(s) : c.locate(s), r = loc.road, i = Math.min(r.n - 1, Math.round(loc.u / r.step));
+      const loc = p.half ? c.locate29(s) : c.locate42(s), r = loc.road, i = Math.min(r.n - 1, Math.round(loc.u / r.step));
       if (Math.abs(r.x[i] - me.x) > 210 || Math.abs(r.z[i] - me.z) > 210) continue;
       const spur = loc.span === 1 || loc.span === 2;
       let lane = spur ? p.lane : (p.lane - 0.6) * 2.35 - 3.3;
       c.pose(s, lane, q, loc);
       let d = Math.hypot(q.x - me.x, q.z - me.z);
       if (d < 1.3) { lane += (lane >= this.lane ? 1 : -1) * (1.3 - d); c.pose(s, lane, q, loc); }
-      if (Math.hypot(q.x - eye.x, q.z - eye.z) < 1.9) continue; // never fill the lens
+      if (Math.hypot(q.x - eye.x, q.z - eye.z) < 3.1) continue; // never fill the lens
       const slow = p.T > (p.half ? 4.2 : 6.1) * 3600 && q.grade > 0.03;
-      out.push({ id: p.id, x: q.x, y: q.y + 0.03, z: q.z, heading: q.heading, clip: t < p.start ? 2 : slow ? 1 : 0, phase: p.ph + this.beat * (slow ? 0.8 : p.cad / 2.8), d });
+      out.push({ id: p.id, x: q.x, y: q.y + 0.03, z: q.z, heading: q.heading, clip: t < p.start ? 'stand' : slow ? 'walk' : stride(p.v ?? 2.8), phase: p.ph + this.beat * (slow ? 0.8 : p.cad / 2.8), d });
     }
     for (const w of this.world.props.staff) {
       const d = Math.hypot(w.x - me.x, w.z - me.z);
@@ -223,14 +236,14 @@ export class Game {
     const crowd = this.people();
     if (this.mode !== 'done' && !this.first) {
       const p = this.course.pose(this.body?.s ?? 2, this.lane), v = this.body?.v ?? 0;
-      crowd.unshift({ id: 'me', look: ME, x: p.x, y: p.y + 0.03, z: p.z, heading: p.heading, clip: v < 0.4 ? 2 : v < 2.0 ? 1 : 0, phase: v < 0.4 ? this.real * 0.3 : this.beat, d: 0 });
+      crowd.unshift({ id: 'me', look: ME[this.runner ?? 'm'], x: p.x, y: p.y + 0.03, z: p.z, heading: p.heading, clip: stride(v), phase: v < 0.4 ? this.real * 0.3 : this.beat, d: 0 });
     }
     w.ring.visible = this.mode === 'race' && !this.first;
     w.ring.position.set(this.pos.x, this.pos.y + 0.09, this.pos.z);
     w.crowd.draw(crowd);
     w.places.update(t + 3000, true);
     w.props.update(t);
-    w.render(6.5 + t / 3600, this.pos, this.real);
+    w.render(this.race.start + t / 3600, this.pos, this.real);
   }
   /** The title picture: sunrise over the lake from the shore road. */
   preview(settle = true) {
@@ -265,12 +278,12 @@ export class Game {
     if (this.tick > 0) return;
     this.tick = 0.12;
     const b = this.body, km = b.s / 1000;
-    this.rank = this.field.rank(b.s, b.t);
+    this.rank = this.field.rank(b.s);
     const avg = b.t > 30 ? b.s / b.t : b.vth * 0.85, eq = this.course.eq, done = eq[Math.min(eq.length - 1, Math.floor(b.s / 20))];
     this.hud.update({ body: b, effort: this.effort, grade: this.grade, gels: this.gels, speed: this.speed, scenic: this.scenic, sound: this.sound.on, paused: this.paused, rank: this.rank, avg,
-      eta: b.s > 300 ? b.t + (eq.at(-1) - done) / (done / b.t) : b.level.goal, cut: CUTOFFS.find((c) => c.km > km), x: this.pos.x, z: this.pos.z });
+      eta: b.s > 300 ? b.t + (eq.at(-1) - done) / (done / b.t) : b.goal, cut: this.race.cutoffs.find((c) => c.km > km), x: this.pos.x, z: this.pos.z });
     this.hud.station(this.table, this.table ? this.advice() : [], this.here);
-    this.sound.ambient(this.world.land.coverAt(this.pos.x, this.pos.z, 0) * 0.6 + 0.4, this.table || b.s < 200 || b.s > 41900 ? 1 : 0.12, b.v / 4);
+    this.sound.ambient(this.world.land.coverAt(this.pos.x, this.pos.z, 0) * 0.6 + 0.4, this.table || b.s < 200 || b.s > this.race.total - 300 ? 1 : 0.12, b.v / 4);
   }
   loop() {
     let last = performance.now(), slow = 0;
@@ -279,9 +292,9 @@ export class Game {
       const dt = Math.min((now - last) / 1000, 0.1);
       last = now;
       this.frame(dt);
-      // drop resolution, a step at a time, if the machine cannot keep up
+      // lighten the picture, a step at a time, if the machine cannot keep up
       slow = lerp(slow, dt, 0.03);
-      if (this.mode === 'race' && slow > 0.036 && (this.world.scale ?? 1) > 0.5 && this.real - (this.scaled ?? 0) > 4) { this.world.scale = (this.world.scale ?? 1) * 0.82; this.world.resize(); this.scaled = this.real; }
+      if (this.mode === 'race' && slow > 0.036 && (this.world.scale ?? 1) > 0.56 && this.real - (this.scaled ?? 0) > 4) { this.world.ease(); this.scaled = this.real; }
     };
     requestAnimationFrame(go);
   }

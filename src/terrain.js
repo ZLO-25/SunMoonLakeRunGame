@@ -9,17 +9,17 @@ export function groundMaterial(data, ribbon) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.97, metalness: 0, envMapIntensity: 0.55 });
   const t = groundMaterial.shared ??= {
     colour: { value: data.colour }, cover: { value: data.coverTex }, litter: { value: tex('litter.jpg') }, grass: { value: tex('grass.jpg') },
-    wall: { value: tex('wall.jpg') }, lakeY: { value: data.lake }, ribbonFar: { value: 380 },
+    litterN: { value: tex('litter_n.jpg', { srgb: false }) }, grassN: { value: tex('grass_n.jpg', { srgb: false }) }, cut: { value: tex('cut.jpg') }, lakeY: { value: data.lake }, ribbonFar: { value: 380 },
     portals: { value: data.portals.map((p) => new THREE.Vector4(p.x, p.z, p.dx, p.dz)) }, portalY: { value: data.portals.map((p) => p.y) },
   };
   return wire(m, (s) => {
-    Object.assign(s.uniforms, { tColour: t.colour, tCover: t.cover, tLitter: t.litter, tGrass: t.grass, tRock: t.wall, lakeY: t.lakeY, ribbonFar: t.ribbonFar, portals: t.portals, portalY: t.portalY });
+    Object.assign(s.uniforms, { tColour: t.colour, tCover: t.cover, tLitter: t.litter, tGrass: t.grass, tRock: t.cut, tLitterN: t.litterN, tGrassN: t.grassN, lakeY: t.lakeY, ribbonFar: t.ribbonFar, portals: t.portals, portalY: t.portalY });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float rd; varying float vRd; varying vec3 vNw;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vRd=rd; vNw=normal;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         varying float vRd; varying vec3 vNw;
-        uniform sampler2D tColour,tCover,tLitter,tGrass,tRock; uniform float lakeY,ribbonFar;
+        uniform sampler2D tColour,tCover,tLitter,tGrass,tRock,tLitterN,tGrassN; uniform float lakeY,ribbonFar;
         uniform vec4 portals[${data.portals.length}]; uniform float portalY[${data.portals.length}];`)
       .replace('#include <map_fragment>', /* glsl */ `
         float dist=distance(vWP,uCam);
@@ -38,7 +38,7 @@ export function groundMaterial(data, ribbon) {
         float verge=1.-smoothstep(5.,13.,vRd);
         float grass=clamp(max((1.-cov.r)*1.1, verge*.95)+(n1-.5)*.9,0.,1.);
         vec3 near_=mix(lit,gra,smoothstep(.35,.65,grass));
-        vec3 rock=texture2D(tRock,vec2((vWP.x+vWP.z)*.12,vWP.y*.14)).rgb*vec3(.62,.55,.42);
+        vec3 rock=texture2D(tRock,vec2((vWP.x+vWP.z)*.3,vWP.y*.36)).rgb*mix(vec3(.7,.62,.5),vec3(.5,.56,.34),smoothstep(.4,.7,n1));
         near_=mix(near_,rock,smoothstep(.42,.62,slope+(n2-.5)*.25)*.8);
         near_=mix(near_,vec3(.27,.255,.225)*(.7+.5*n2),smoothstep(.55,.95,cov.b)*(1.-verge)*.75);
         float wet=smoothstep(1.4,.1,vWP.y-lakeY); near_*=mix(1.,.45,wet);
@@ -49,6 +49,10 @@ export function groundMaterial(data, ribbon) {
         ${ribbon ? '' : 'far_=mix(far_,vec3(.30,.30,.30),(1.-smoothstep(3.5,6.5,vRd))*step(ribbonFar,dist));'}
         diffuseColor.rgb=mix(near_*mix(vec3(1.),min(sat*3.6+.35,vec3(1.25)),.45),far_,smoothstep(90.,620.,dist));`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `
+        if(dist<70.){ // scanned relief of leaves and turf underfoot
+          vec3 m=mix(texture2D(tLitterN,vWP.xz*.42).xyz,texture2D(tGrassN,vWP.xz*.36).xyz,smoothstep(.35,.65,grass))*2.-1.;
+          normal=normalize(normal+(viewMatrix*vec4(m.x,0.,-m.y,0.)).xyz*.9*(1.-smoothstep(25.,70.,dist)));
+        }
         { // crown-sized bumps so far forest catches the low sun
           float k=cov.r*smoothstep(150.,600.,dist)*(1.-.6*smoothstep(2500.,6000.,dist));
           vec2 p=vWP.xz*.16; float e=.35;

@@ -110,3 +110,8 @@ button[aria-pressed=true]{background:var(--gold);color:#13303a;font-weight:700}
 }
 @media (pointer:coarse){.keys{display:none}#station:not([hidden])~#pads{display:none}#pads{display:flex;left:0;right:0;top:52%;justify-content:space-between;padding:0 10px}#pads button{width:56px;height:56px;font-size:24px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* on a computer the start button waits over the lake, in sight however tall the menu is */
+@media (min-width: 1000px) { #menu .cta { position: fixed; right: 6vw; bottom: 48px; font-size: 24px; min-height: 72px; padding: 0 48px; box-shadow: 0 10px 30px rgba(4, 20, 28, .5); } }
+/* H: nothing but the view */
+.bare #ui > :not(#station, #say, .sheet) { opacity: 0; pointer-events: none; }

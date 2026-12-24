@@ -234,7 +234,7 @@ export class Places {
       return [a[0] + dx * d, lerp(p.y, q.y, t) - span * 0.075 * 4 * t * (1 - t) * 0.5, a[1] + dz * d];
     };
     this.cableLen = L;
-    const wireMat = new THREE.LineBasicMaterial({ color: 0x2a2d30 });
+    const wireMat = wire(new THREE.LineBasicMaterial({ color: 0x2a2d30 }), null, 'cable');
     for (const s of [-1, 1]) {
       const pts = [];
       for (let d = 0; d <= L; d += 12) { const p = this.cable(d); pts.push(new THREE.Vector3(p[0] - dz * s * 3.4, p[1], p[2] + dx * s * 3.4)); }

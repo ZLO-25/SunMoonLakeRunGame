@@ -8,10 +8,10 @@ export const GLYCOGEN = 440; // g usable at the start line after two days of car
 const WATER_FULL = 0.9; // litres the stomach holds comfortably
 
 export const LEVELS = {
-  first: { name: '初馬', goal: 6 * 3600, note: '目標 6 小時，貼著關門時間跑' },
-  city: { name: '市民', goal: 5 * 3600, note: '目標 5 小時，最多人的速度' },
-  club: { name: '進階', goal: 4 * 3600, note: '目標 4 小時，已有長跑習慣' },
-  elite: { name: '破三挑戰', goal: 3 * 3600, note: '目標 3 小時，丘陵賽道很硬' },
+  first: { name: '新手', goal: 6 * 3600, loop: 4 * 3600, note: '邊跑邊看，離關門不遠' },
+  city: { name: '市民', goal: 5 * 3600, loop: (10 / 3) * 3600, note: '最多人的速度' },
+  club: { name: '進階', goal: 4 * 3600, loop: (8 / 3) * 3600, note: '已有長跑習慣' },
+  elite: { name: '菁英', goal: 3 * 3600, loop: 2 * 3600, note: '丘陵賽道很硬' },
 };
 
 // ml water, g carbohydrate, mg sodium, seconds to take, cooling
@@ -36,8 +36,9 @@ export const ITEMS = {
 export const airTemp = (h) => 15.5 + 9.5 * Math.sin((clamp(h - 6.2, 0, 8) / 8) * Math.PI * 0.5);
 
 export class Body {
-  constructor(level = 'city', rand = Math.random) {
+  constructor(level = 'city', rand = Math.random, race = 'full') {
     this.level = LEVELS[level];
+    this.goal = race === 'loop' ? this.level.loop : this.level.goal;
     this.rand = rand;
     // threshold speed: a well-paced marathon sits near 85% of it; the course costs about 5% extra
     this.vth = (42195 * 1.05) / this.level.goal / 0.85;
@@ -131,5 +132,5 @@ export class Body {
 }
 
 export const clock = (t) => { const s = Math.max(0, Math.floor(t)); return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
-export const wallClock = (t) => { const s = 6.5 * 3600 + t; return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}`; };
+export const wallClock = (t, start = 6.5) => { const s = Math.round(start * 3600) + t; return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}`; };
 export const pace = (v) => { if (v < 0.4) return '--:--'; const p = 1000 / v; return `${Math.floor(p / 60)}:${String(Math.floor(p % 60)).padStart(2, '0')}`; };

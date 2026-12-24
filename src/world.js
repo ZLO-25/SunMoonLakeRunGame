@@ -19,9 +19,9 @@ import { rng, smooth } from './util.js';
 import { Lake } from './water.js';
 
 export const LEVEL = {
-  low: { px: 0.8, mirror: 0, reach: 420, near: 46, low: 18, shadow: 1024, msaa: 0, crowd: [6, 40], bloom: false },
-  mid: { px: 1, mirror: 512, reach: 800, near: 64, low: 28, shadow: 2048, msaa: 4, crowd: [14, 80], bloom: true },
-  high: { px: 1.5, mirror: 1024, reach: 1150, near: 84, low: 40, shadow: 4096, msaa: 4, crowd: [24, 130], bloom: true },
+  low: { px: 0.8, mirror: 0, reach: 420, near: 46, card: 256, low: 18, shadow: 1024, msaa: 0, crowd: [2, 16, 60], bloom: false },
+  mid: { px: 1, mirror: 512, reach: 800, near: 60, card: 384, low: 28, shadow: 2048, msaa: 4, crowd: [6, 40, 110], bloom: true },
+  high: { px: 1.5, mirror: 1024, reach: 1150, near: 84, card: 512, low: 40, shadow: 4096, msaa: 4, crowd: [12, 60, 170], bloom: true },
 };
 
 export async function loadData(progress) {
@@ -55,7 +55,7 @@ export class World {
     return new World(canvas, level, data, trees, models, lods);
   }
   constructor(canvas, level, data, trees, models, lods) {
-    const q = (this.q = LEVEL[level]);
+    const q = (this.q = { ...LEVEL[level] });
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }));
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
@@ -107,6 +107,13 @@ export class World {
       }
     }
     return this.avenue.filter((t) => Math.floor(t.x / size) === tx && Math.floor(t.z / size) === tz);
+  }
+  /** One step lighter: fewer pixels first, then fewer tree meshes and runners in full detail. */
+  ease() {
+    this.scale = Math.max(0.55, (this.scale ?? 1) * 0.84);
+    this.forest.ease(0.86);
+    this.crowd.caps = this.crowd.caps.map((n) => Math.ceil(n * 0.85));
+    this.resize();
   }
   resize() {
     const w = innerWidth, h = innerHeight, px = Math.min(devicePixelRatio * this.q.px, 2) * (this.scale ?? 1);

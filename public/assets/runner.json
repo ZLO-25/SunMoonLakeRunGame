@@ -1,1 +1,0 @@
-{"lods": [{"verts": 2602, "tris": 5200, "frames": 48, "clips": {"run": [0, 20], "walk": [20, 20], "idle": [40, 8]}, "at": {"pos": 0, "nor": 749376, "index": 1124064, "rest": 1155264}}, {"verts": 552, "tris": 1100, "frames": 48, "clips": {"run": [0, 20], "walk": [20, 20], "idle": [40, 8]}, "at": {"pos": 1170876, "nor": 1329852, "index": 1409340, "rest": 1415940}}]}
