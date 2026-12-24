@@ -49,6 +49,8 @@ src/                       遊戲（three.js）
   game.js hud.js           一場比賽的流程、介面
 ```
 
+合併到 `main` 後，GitHub Actions 會自動測試、建置並部署到 GitHub Pages（儲存庫的 Settings → Pages → Source 要選 GitHub Actions）。
+
 重建素材：先準備 Python 3.13，安裝 `bpy rasterio pyarrow scipy shapely pyproj networkx scikit-image pillow`，再依上面順序執行 `tools/` 內的程式。
 
 ## 哪些是真的，哪些是推估
