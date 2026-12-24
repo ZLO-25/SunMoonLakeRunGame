@@ -1,10 +1,13 @@
 """Download the open geodata the world is built from into tools/.cache.
 
 Overture Maps (OpenStreetMap, ODbL) roads, buildings, water and piers;
-Copernicus DEM GLO-30 and SRTM heights; Sentinel-2 L2A colour, November 2025.
+Copernicus DEM GLO-30 and SRTM heights; Sentinel-2 L2A colour, November 2025;
+scanned plants and surfaces, human bodies and motion capture.
 """
+import json
 import sys
-from pathlib import Path
+import tarfile
+from urllib.request import Request, urlopen
 
 import numpy as np
 import pyarrow.compute as pc
@@ -59,6 +62,44 @@ def colour():
         np.save(CACHE / f"{b}.npy", warp(f"{S2_URL}/{b}.tif", 1, INNER, w, h, np.uint16))
 
 
+def get(url, path):
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with urlopen(Request(url, headers={"User-Agent": "asset-fetch/1.0"})) as r:
+            path.write_bytes(r.read())
+
+
+def people():
+    """MakeHuman bodies (CC0) and CMU motion capture, repacked on npm; read as data, never run."""
+    for name, version in (("ara3d-data", "1.4.0"), ("ara3d", "0.34.0")):
+        home = CACHE / "npm" / name
+        get(f"https://registry.npmjs.org/{name}/-/{name}-{version}.tgz", home / f"{name}.tgz")
+        with tarfile.open(home / f"{name}.tgz") as t:
+            t.extractall(home, filter="data")
+
+
+PLANTS = ["fern_02", "shrub_01", "shrub_02", "weed_plant_02", "grass_medium_01", "pachira_aquatica_01", "tree_small_02", "island_tree_02"]
+SCANS = ["asphalt_04", "forest_leaves_03", "forrest_ground_01", "forest_ground_04", "tree_bark_03", "concrete_layers_02", "concrete_moss"]
+
+
+def haven():
+    """Scanned plants and surfaces from Poly Haven (CC0)."""
+    api = lambda n: json.load(urlopen(Request(f"https://api.polyhaven.com/files/{n}", headers={"User-Agent": "asset-fetch/1.0"})))
+    for n in PLANTS:
+        d, home = api(n), CACHE / "polyhaven" / n
+        g = d["gltf"]["1k"]["gltf"]
+        get(g["url"], home / f"{n}.gltf")
+        for k, f in g["include"].items():
+            if ".." not in k:
+                get(f["url"], home / k)
+        if "Alpha" in d:
+            get(d["Alpha"]["1k"]["png"]["url"], home / "textures" / f"{n}_alpha_1k.png")
+    for n in SCANS:
+        d = api(n)
+        for k in ("Diffuse", "nor_gl"):
+            get(d[k]["1k"]["jpg"]["url"], CACHE / "polyhaven_tex" / f"{n}_{k}.jpg")
+
+
 JOBS = {
     "segment": lambda: overture("transportation", "segment"),
     "building": lambda: overture("buildings", "building"),
@@ -69,6 +110,8 @@ JOBS = {
     "place": lambda: overture("places", "place"),
     "heights": heights,
     "colour": colour,
+    "people": people,
+    "haven": haven,
 }
 
 if __name__ == "__main__":

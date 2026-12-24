@@ -2,6 +2,7 @@
 //   ring  Xiangshan > Shuishe > Wenwu Temple > ropeway > Ita Thao > Xuanzang > Xuanguang > Toushe
 //   spur  Toushe > Wudeng > turnaround on Route 21 (run out and back)
 //   home  Toushe > Shuishe tunnel > Xiangshan
+// The 29K lake loop is ring + home; the full marathon adds the spur, out and back.
 import { clamp, lerp } from './util.js';
 
 export const HALF = 4.3; // paved half width, metres
@@ -52,7 +53,8 @@ export class Road {
 
 export class Course {
   constructor(data) {
-    this.total = data.total;
+    this.full = data.total;
+    this.race = 'full'; // which race `total`, `locate`, `pose`, `grade` and `eq` describe
     this.turn = data.turn;
     this.roads = Object.fromEntries(Object.entries(data.roads).map(([k, v]) => [k, new Road(k, v)]));
     let s = 0;
@@ -61,17 +63,21 @@ export class Course {
       s += span.len;
       return span;
     });
-    this.scale = this.total / s; // a rounding-sized correction so the finish is exactly 42.195 km
+    this.scale = this.full / s; // a rounding-sized correction so the finish is exactly 42.195 km
     const { ring, home } = this.roads;
     this.split = ring.len * this.scale; // where the 29K leaves the marathon
     this.total29 = (ring.len + home.len) * this.scale;
     // metabolic length: flat-equivalent metres run by each 20 m mark
     this.eqStep = 20;
-    this.eq = this.#equivalent((d) => this.locate(d), this.total);
+    this.eq42 = this.#equivalent((d) => this.locate42(d), this.full);
     this.eq29 = this.#equivalent((d) => this.locate29(d), this.total29);
   }
-  locate(s) {
-    const d = clamp(s, 0, this.total) / this.scale;
+  get loop() { return this.race === 'loop'; }
+  get total() { return this.loop ? this.total29 : this.full; }
+  get eq() { return this.loop ? this.eq29 : this.eq42; }
+  locate(s) { return this.loop ? this.locate29(s) : this.locate42(s); }
+  locate42(s) {
+    const d = clamp(s, 0, this.full) / this.scale;
     let k = this.spans.findIndex((p) => d < p.s0 + p.len);
     if (k < 0) k = this.spans.length - 1;
     const p = this.spans[k];

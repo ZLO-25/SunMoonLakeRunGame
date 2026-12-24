@@ -2,19 +2,21 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Course } from '../src/course.js';
-import { CUTOFFS, Field, STATIONS } from '../src/race.js';
-import { Body, ITEMS, LEVELS, airTemp, clock } from '../src/sim.js';
+import { Field, STATIONS, makeRace } from '../src/race.js';
+import { Body, ITEMS, LEVELS, airTemp, clock, wallClock } from '../src/sim.js';
 import { rng } from '../src/util.js';
 
 const course = new Course(JSON.parse(readFileSync(new URL('../public/data/route.json', import.meta.url))));
 
-export function run(level, plan, seed = 1) {
-  const b = new Body(level, rng(seed)), left = [...STATIONS];
+function run(level, plan, seed = 1, id = 'full') {
+  course.race = id;
+  const race = makeRace(course, id), b = new Body(level, rng(seed), id), left = [...race.stations];
   while (b.s < course.total && b.t < 9 * 3600) {
     const km = b.s / 1000;
     if (left.length && km >= left[0].km) plan.eat?.(b, left.shift(), km);
-    b.step(2, plan.effort(b, km), course.grade(b.s), airTemp(6.5 + b.t / 3600));
+    b.step(2, plan.effort(b, km), course.grade(b.s), airTemp(race.start + b.t / 3600));
   }
+  course.race = 'full';
   return b;
 }
 const sensible = {
@@ -38,7 +40,22 @@ test('the course is a full marathon with the published shape', () => {
   assert.ok(Math.abs(course.total29 - 29000) < 900, `29K length, got ${course.total29}`);
 });
 
-test('the runner never teleports between stretches of road', () => {
+test('the 29K loop uses stations 1 to 10 and 14, starts five minutes later and skips the spur', () => {
+  const r = makeRace(course, 'loop');
+  assert.deepEqual(r.stations.map((q) => q.no), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14]);
+  assert.equal(r.start * 60, 6 * 60 + 35);
+  for (const c of r.cutoffs) assert.equal(wallClock(c.limit, r.start), c.label);
+  assert.ok(!r.sights.some((v) => v.name === '折返點'));
+  // the last station and the tunnel sit at the same places as in the marathon
+  for (const [a, b] of [[r.stations.at(-1), STATIONS.at(-1)]]) {
+    course.race = 'loop'; const p = course.pose(a.km * 1000);
+    course.race = 'full'; const q = course.pose(b.km * 1000);
+    assert.ok(Math.hypot(p.x - q.x, p.z - q.z) < 0.5);
+  }
+});
+
+for (const id of ['loop', 'full']) test(`${id}: the runner never teleports between stretches of road`, () => {
+  course.race = id;
   let a = course.pose(0);
   a = { x: a.x, z: a.z };
   for (let s = 5; s < course.total; s += 5) {
@@ -46,11 +63,12 @@ test('the runner never teleports between stretches of road', () => {
     assert.ok(Math.hypot(p.x - a.x, p.z - a.z) < 9, `jump at ${s}`);
     a = { x: p.x, z: p.z };
   }
+  course.race = 'full';
 });
 
-for (const [k, l] of Object.entries(LEVELS)) test(`${k}: good pacing and fuelling lands near the goal`, () => {
-  const b = run(k, sensible);
-  assert.ok(Math.abs(b.t / l.goal - 1) < 0.07, `${clock(b.t)} for a goal of ${clock(l.goal)}`);
+for (const id of ['loop', 'full']) for (const k of Object.keys(LEVELS)) test(`${id}, ${k}: good pacing and fuelling lands near the goal`, () => {
+  const b = run(k, sensible, 1, id);
+  assert.ok(Math.abs(b.t / b.goal - 1) < 0.07, `${clock(b.t)} for a goal of ${clock(b.goal)}`);
   assert.ok(b.gly > 30, `glycogen left ${b.gly}`);
 });
 
@@ -78,7 +96,7 @@ test('stations are in order, every item exists, cut-offs match the brochure', ()
   assert.equal(new Set(STATIONS.map((s) => s.no)).size, 14);
   STATIONS.reduce((a, s) => { assert.ok(s.km > a); return s.km; }, 0);
   for (const s of STATIONS) for (const i of s.items) assert.ok(ITEMS[i], i);
-  assert.deepEqual(CUTOFFS.map((c) => c.label), ['09:00', '11:30', '13:00']);
+  assert.deepEqual(makeRace(course, 'full').cutoffs.map((c) => c.label), ['09:00', '11:30', '13:00']);
 });
 
 test('the field spreads out and mostly finishes inside the limit', () => {
@@ -89,4 +107,10 @@ test('the field spreads out and mostly finishes inside the limit', () => {
   f.update(6.5 * 3600);
   const done = f.people.filter((p) => !p.half && p.s >= course.total - 1).length;
   assert.ok(done > 850 && done < 1000, `${done} finished`);
+  const g = new Field(course, 'loop');
+  g.update(4.5 * 3600);
+  const loop = g.people.filter((p) => p.half), home = loop.filter((p) => p.s >= course.total29 - 1).length;
+  assert.equal(loop.length, 4000);
+  assert.ok(home > 3400 && home < 4000, `${home} finished the loop`);
+  assert.ok(g.rank(course.total29) > 3400, 'everyone already home counts as ahead');
 });

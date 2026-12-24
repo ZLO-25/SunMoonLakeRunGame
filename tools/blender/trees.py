@@ -1,7 +1,8 @@
 """Blender: grow the roadside species and export them to public/assets/trees.glb.
 
 Run with the bpy module:  python tools/blender/trees.py
-Leaf cards index into public/tex/foliage.png (4 x 2 cells). Vertex colour red is
+Run foliage.py first: leaf cards index into public/tex/foliage.webp (4 x 4 cells), and ferns, weeds
+and grass are scanned CC0 plants by Poly Haven, thinned out here. Vertex colour red is
 sky exposure (inner leaves are darker), green marks foliage so the shader can bend it.
 """
 import math
@@ -12,7 +13,10 @@ import numpy as np
 from mathutils import Vector
 
 ROOT = Path(__file__).resolve().parents[2]
-CELLS = ["broad", "broad2", "bamboo", "needle", "larch", "palm", "fern", "silver"]
+SRC = ROOT / "tools/.cache/polyhaven"
+CELLS = ["broad", "broad2", "bamboo", "needle", "larch", "palm", "fern", "silver",
+         "broadB", "broad2B", "shrub", "crofton", "grass", "weed", "larchgreen", "leafy"]
+C = {n: i for i, n in enumerate(CELLS)}
 
 
 class Tree:
@@ -46,7 +50,7 @@ class Tree:
         """A bent leaf card rooted at p, growing along up."""
         up, side = up.normalized(), up.cross(face).normalized()
         out = side.cross(up).normalized()
-        cu, cv = cell % 4, 1 - cell // 4
+        cu, cv = cell % 4, 3 - cell // 4
         base = len(self.v)
         for j in range(3):
             t = j / 2
@@ -56,12 +60,45 @@ class Tree:
                 self.v.append(q)
                 away = (q - centre).normalized() if centre is not None else out
                 self.nrm.append((away * soft + out * (1 - soft) + Vector((0, 0, 0.15))).normalized())
-                self.uv.append(((cu + 0.5 + s * 0.495) / 4, (cv + 0.004 + t * 0.992) / 2))
+                self.uv.append(((cu + 0.5 + s * 0.495) / 4, (cv + 0.004 + t * 0.992) / 4))
                 self.col.append((light, 1.0, 0.0, 1))
         for j in range(2):
             q = base + j * 2
             self.f.append((q, q + 1, q + 3, q + 2))
             self.mat.append(1)
+
+    def scan(self, source, picks, cell, ratio, scale=1.0, gather=0.0):
+        """Scanned plants thinned to a share of their triangles, planted side by side."""
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=str(SRC / source / f"{source}.gltf"))
+        new = [o for o in bpy.data.objects if o not in before]
+        obs = sorted((o for o in new if o.type == "MESH"), key=lambda o: o.name)
+        bpy.context.view_layer.update()
+        cu, cv = cell % 4, 3 - cell // 4
+        for k, i in enumerate(picks):
+            ob = obs[i]
+            m = ob.modifiers.new("d", "DECIMATE")
+            m.ratio = ratio
+            me = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+            me.calc_loop_triangles()
+            p = np.array([ob.matrix_world @ v.co for v in me.vertices]) * scale
+            a = k * 2.4
+            p[:, :2] += np.array([math.cos(a), math.sin(a)]) * gather * (k > 0) - (p[:, :2].max(0) + p[:, :2].min(0)) / 2
+            p[:, 2] -= p[:, 2].min() + .02
+            high = p[:, 2].max()
+            for t in me.loop_triangles:
+                base = len(self.v)
+                for v, l in zip(t.vertices, t.loops):
+                    uv, n = me.uv_layers[0].data[l].uv, Vector(me.vertices[v].normal)
+                    self.v.append(Vector(p[v]))
+                    self.nrm.append((n * (1 if n.z > -.1 else -1) + Vector((0, 0, .7))).normalized())
+                    self.uv.append(((cu + min(max(uv.x, .003), .997)) / 4, (cv + min(max(uv.y, .003), .997)) / 4))
+                    self.col.append((min(1, .5 + .55 * p[v][2] / high), 1.0, 0.0, 1))
+                self.f.append((base, base + 1, base + 2))
+                self.mat.append(1)
+        for o in new:
+            bpy.data.objects.remove(o)
+        return self
 
     def build(self, mats):
         me = bpy.data.meshes.new(self.name)
@@ -96,7 +133,7 @@ def curve(p, d, length, n, r, wander, lift):
     return out
 
 
-def broadleaf(name, seed, height, spread, cell, cards, lobes, trunk=0.22, fork=0.38):
+def broadleaf(name, seed, height, spread, cells, cards, lobes, size=1.5, trunk=0.22, fork=0.38):
     t = Tree(name, seed)
     r = t.r
     stem = curve(Vector((0, 0, -0.6)), Vector((r.normal(0, .06), r.normal(0, .06), 1)), height * fork + 0.6, 5, r, .06, .05)
@@ -123,8 +160,8 @@ def broadleaf(name, seed, height, spread, cell, cards, lobes, trunk=0.22, fork=0
         out = (p - centre)
         rel = min(1.0, math.hypot(out.x / spread, out.y / spread, out.z / (height * (1 - fork) * .55)))
         light = min(1, .34 + .5 * rel + .22 * max(-.6, (p.z - centre.z) / (height * .4)))
-        grow = (d * .8 + out.normalized() * .5 + Vector(r.normal(0, .35, 3))).normalized()
-        t.card(p, grow, rand_dir(r), rad * (.85 + .4 * r.random()), cell, centre - Vector((0, 0, height * .12)), light, .15)
+        grow = (d * .7 + out.normalized() * .4 + Vector(r.normal(0, .55, 3))).normalized()
+        t.card(p - grow * size * .35, grow, rand_dir(r), size * (.8 + .45 * r.random()), cells[k % len(cells)], centre - Vector((0, 0, height * .12)), light, .15)
     return t
 
 
@@ -137,12 +174,12 @@ def bamboo(name, seed):
         p, h = lean * q + Vector((0, 0, -.4)), 9 + 4 * r.random()
         pts = [p + Vector((0, 0, h * k / 7)) + lean * (2.6 + r.random()) * (k / 7) ** 2.6 for k in range(8)]
         t.tube(pts, [.055 - .0055 * k for k in range(8)], 5, 1.0, .5)
-        for k in range(14):
-            u = .34 + .66 * (k + r.random()) / 14
+        for k in range(20):
+            u = .30 + .70 * (k + r.random()) / 20
             i = min(int(u * 7), 6)
             c = pts[i].lerp(pts[i + 1], u * 7 - i)
             d = (rand_dir(r, .3) + lean * .5 + Vector((0, 0, .1))).normalized()
-            t.card(c, d, rand_dir(r), 1.5 + .7 * r.random(), 2, Vector((0, 0, h * .5)), min(1, .4 + .6 * u), .35)
+            t.card(c, d, rand_dir(r), 1.1 + .5 * r.random(), 2, Vector((0, 0, h * .5)), min(1, .4 + .6 * u), .35)
     return t
 
 
@@ -162,7 +199,7 @@ def palm(name, seed):
     return t
 
 
-def conifer(name, seed, h, cell, width, start, whorls):
+def conifer(name, seed, h, cells, width, start, whorls):
     t = Tree(name, seed)
     r = t.r
     t.tube([Vector((0, 0, -.5)), Vector((0, 0, h * .3)), Vector((0, 0, h * .7)), Vector((0, 0, h))], [.26, .19, .1, .02], 7)
@@ -170,12 +207,12 @@ def conifer(name, seed, h, cell, width, start, whorls):
         u = k / (whorls - 1)
         z = h * (start + (1 - start) * u ** .95) - .3
         w = width * (1 - u) ** .75 + .45
-        n = 7 if u < .8 else 4
+        n = 8 if u < .8 else 5
         for j in range(n):
             a = j / n * math.tau + k * 1.1 + r.normal(0, .15)
             d = Vector((math.cos(a), math.sin(a), .12 + .5 * u + r.normal(0, .08)))
             face = Vector((0, 0, 1)).cross(d) * (.35 + r.normal(0, .3)) + Vector((0, 0, 1))
-            t.card(Vector((0, 0, z)), d, face, w * (.85 + .3 * r.random()), cell, Vector((0, 0, z - w * .5)), .55 + .45 * u, .25, .85, .6)
+            t.card(Vector((0, 0, z)), d, face, w * (.8 + .4 * r.random()), cells[int(r.integers(len(cells)))], Vector((0, 0, z - w * .5)), .55 + .45 * u, .16 + .2 * r.random(), .9, .6)
     return t
 
 
@@ -190,15 +227,15 @@ def tuft(name, seed, cell, n, size, spread, droop=.1):
     return t
 
 
-def bush(name, seed, cell):
+def bush(name, seed, cells):
     t = Tree(name, seed)
     r = t.r
-    for k in range(34):
+    for k in range(46):
         d = rand_dir(r)
         d.z = abs(d.z) + .1
         d.normalize()
         p = Vector((d.x * .8, d.y * .8, d.z * .55)) * r.random() ** .5
-        t.card(p, d + Vector(r.normal(0, .3, 3)), rand_dir(r), .95 + .4 * r.random(), cell, Vector((0, 0, -.4)), .45 + .5 * d.z, .1)
+        t.card(p, d + Vector(r.normal(0, .3, 3)), rand_dir(r), .62 + .3 * r.random(), cells[k % len(cells)], Vector((0, 0, -.4)), .45 + .5 * d.z, .1)
     return t
 
 
@@ -209,17 +246,20 @@ def main():
         m = bpy.data.materials.new(n)
         mats.append(m)
     kinds = [
-        broadleaf("camphor", 1, 12.5, 5.2, 0, 210, 11, .27),
-        broadleaf("fig", 2, 9.5, 4.6, 0, 180, 9, .24, .3),
-        broadleaf("laurel", 3, 14.5, 4.2, 1, 200, 12, .22, .42),
-        broadleaf("young", 4, 6.2, 2.5, 1, 90, 6, .1, .34),
+        broadleaf("camphor", 1, 12.5, 5.2, [C["broad2"], C["broad2B"]], 430, 11, 1.6, .27),
+        broadleaf("fig", 2, 9.5, 4.6, [C["leafy"], C["broad"], C["broad"]], 340, 9, 1.35, .24, .3),
+        broadleaf("laurel", 3, 14.5, 4.2, [C["broad"], C["broadB"]], 420, 12, 1.5, .22, .42),
+        broadleaf("young", 4, 6.2, 2.5, [C["broad2B"], C["broad"]], 170, 6, 1.05, .1, .34),
         bamboo("bamboo", 5),
         palm("betel", 6),
-        conifer("cedar", 7, 16, 3, 3.3, .2, 19),
-        conifer("cypress", 8, 12, 4, 2.6, .16, 17),
-        bush("bush", 9, 0),
-        tuft("fern", 10, 6, 5, 1.15, .12, .25),
-        tuft("silver", 11, 7, 4, 1.9, .16),
+        conifer("cedar", 7, 16, [C["needle"]], 3.0, .2, 26),
+        conifer("cypress", 8, 12, [C["larch"], C["larchgreen"], C["larchgreen"]], 2.4, .14, 25),
+        bush("bush", 9, [C["broad"], C["leafy"], C["broad2B"]]),
+        Tree("fern", 10).scan("fern_02", [1, 2], C["fern"], .30, 1.35, .35),
+        tuft("silver", 11, C["silver"], 5, 1.9, .14),
+        tuft("crofton", 12, C["crofton"], 7, .75, .16, .05),
+        Tree("weed", 13).scan("weed_plant_02", [0, 1, 2], C["weed"], .10, 1.7, .22),
+        Tree("grass", 14).scan("grass_medium_01", [3, 4, 5], C["grass"], .16, 1.5, .16),
     ]
     for k in kinds:
         k.build(mats)

@@ -9,12 +9,20 @@ import { World } from './world.js';
 const params = new URLSearchParams(location.search);
 const saved = (() => { try { return JSON.parse(localStorage.getItem('sml-run')) ?? {}; } catch { return {}; } })();
 const coarse = matchMedia('(pointer: coarse)').matches;
-const state = { level: 'city', speed: 12, quality: coarse ? 'low' : 'mid', ...saved, ...(params.get('q') && { quality: params.get('q') }) };
-const keep = () => { try { localStorage.setItem('sml-run', JSON.stringify({ level: state.level, speed: state.speed, quality: state.quality })); } catch { /* private window */ } };
+/** High on a real graphics card, middle on graphics built into the processor, low on phones. */
+function guess() {
+  if (coarse) return 'low';
+  const gl = document.createElement('canvas').getContext('webgl2'), ext = gl?.getExtension('WEBGL_debug_renderer_info');
+  const name = gl ? String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : '';
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return /intel|uhd|iris|swiftshader|basic render|vega \d|radeon\(tm\) graphics/i.test(name) ? 'mid' : 'high';
+}
+const state = { race: 'loop', runner: 'm', level: 'city', speed: 5, quality: guess(), ...saved, ...(params.get('q') && { quality: params.get('q') }) };
+const keep = () => { try { localStorage.setItem('sml-run', JSON.stringify({ race: state.race, runner: state.runner, level: state.level, speed: state.speed, quality: state.quality })); } catch { /* private window */ } };
 
 let game;
 const act = {
-  start: (b) => { keep(); b.textContent = '前往起跑線…'; b.disabled = true; setTimeout(() => game.start(state.level, state.speed), 40); },
+  start: (b) => { keep(); b.textContent = '前往起跑線…'; b.disabled = true; setTimeout(() => game.start(state.level, state.speed, state.race, state.runner), 40); },
   again: () => location.reload(),
   option: (k) => { keep(); if (k === 'quality') location.reload(); },
   speed: (v) => game.setSpeed(v), scenic: () => (game.scenic = !game.scenic), camera: () => (game.first = !game.first),

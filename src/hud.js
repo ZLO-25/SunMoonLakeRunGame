@@ -1,5 +1,4 @@
 // The panels over the picture. Text only goes in through textContent.
-import { SIGHTS, STATIONS } from './race.js';
 import { GLYCOGEN, ITEMS, LEVELS, clock, pace, wallClock } from './sim.js';
 import { clamp } from './util.js';
 
@@ -19,7 +18,7 @@ const press = (b, on) => b.setAttribute('aria-pressed', on);
 export class Hud {
   constructor(root, act) {
     this.root = root; this.act = act;
-    root.append(this.load = el('div', { id: 'load' }, el('strong', { text: '日月潭環湖馬拉松' }), this.barBox = el('div', {}, this.bar = el('u')), this.loadText = el('span', { text: '準備中' })));
+    root.append(this.load = el('div', { id: 'load' }, el('strong', { text: '日月潭環湖路跑' }), this.barBox = el('div', {}, this.bar = el('u')), this.loadText = el('span', { text: '準備中' })));
   }
   progress(p, t) { this.bar.style.width = `${Math.round(p * 100)}%`; this.loadText.textContent = t; }
 
@@ -32,29 +31,32 @@ export class Hud {
     const group = (label, key, options) => {
       const f = el('fieldset', {}, el('legend', { text: label })), box = el('div', { className: 'picks' });
       for (const [v, name, note] of options) {
-        const b = el('button', { type: 'button', onclick: () => { state[key] = v; for (const c of box.children) press(c, c === b); this.act.option?.(key, v); } }, name, note && el('small', { text: note }));
+        const b = el('button', { type: 'button', onclick: () => { state[key] = v; for (const c of box.children) press(c, c === b); this.act.option?.(key, v); if (key === 'race') { const y = this.sheet.scrollTop; this.menu(state); this.sheet.scrollTop = y; } } }, name, note && el('small', { text: note }));
         press(b, state[key] === v);
         box.append(b);
       }
       f.append(box);
       return f;
     };
-    const keys = [['↑ ↓', '加減強度'], ['← →', '左右移動'], ['1–9', '補給站拿東西'], ['G', '吃自己帶的能量膠'], ['Z X', '減慢、加快時間'], ['C', '切換視角'], ['空白鍵', '暫停'], ['拖曳滑鼠', '四處看風景']];
+    const loop = state.race !== 'full';
+    const keys = [['↑ ↓', '加減強度'], ['← →', '左右移動'], ['1–9', '補給站拿東西'], ['G', '吃自己帶的能量膠'], ['Z X', '減慢、加快時間'], ['C', '切換視角'], ['H', '只看風景，收起介面'], ['空白鍵', '暫停'], ['拖曳滑鼠', '四處看風景']];
     this.root.append(this.sheet = el('section', { className: 'sheet', id: 'menu' }, el('div', { className: 'in' },
-      el('h1', { text: '日月潭環湖馬拉松' }),
-      el('p', { text: '42.195 公里，06:30 從向山起跑，13:00 關門。你控制的是「強度」，速度由坡度和身體狀況決定。吃太少會撞牆，衝太快會爆掉。' }),
-      group('你是哪種跑者', 'level', Object.entries(LEVELS).map(([k, l]) => [k, l.name, l.note])),
-      group('時間流速', 'speed', [[1, '真實時間', '跑滿好幾小時'], [5, '5 倍', '約 1 小時'], [12, '12 倍', '約 30 分鐘'], [30, '30 倍', '約 15 分鐘']]),
+      el('h1', { text: loop ? '日月潭 29 公里環湖' : '日月潭全程馬拉松' }),
+      el('p', { text: loop ? '11 月的清晨 06:35 從向山起跑，繞湖一圈，沿路看湖景、文武廟、慈恩塔與頭社盆地，11:05 前回到終點。你控制「強度」，速度由坡度和身體狀況決定。' : '42.195 公里，06:30 從向山起跑，先環湖，再下到水里折返，13:00 關門。你控制「強度」，速度由坡度和身體狀況決定。' }),
+      group('跑哪一組', 'race', [['loop', '29 公里環湖', '繞湖一圈，風景最多'], ['full', '全馬 42.195 公里', '環湖後再折返水里方向']]),
+      group('你的跑者', 'runner', [['m', '男跑者'], ['f', '女跑者']]),
+      group('你是哪種跑者', 'level', Object.entries(LEVELS).map(([k, l]) => [k, l.name, `目標 ${clock(loop ? l.loop : l.goal).slice(0, 4)}，${l.note}`])),
+      group('時間流速', 'speed', [[1, '真實時間', '跑滿好幾小時'], [5, '5 倍', loop ? '約 45 分鐘，適合看風景' : '約 1 小時 10 分'], [12, '12 倍', loop ? '約 20 分鐘' : '約 30 分鐘'], [30, '30 倍', loop ? '約 10 分鐘' : '約 15 分鐘']]),
       group('畫質', 'quality', [['low', '低'], ['mid', '中'], ['high', '高']]),
       el('button', { className: 'cta', type: 'button', text: '站上起跑線', onclick: (e) => this.act.start(e.currentTarget) }),
       el('div', { className: 'keys' }, ...keys.map(([k, t]) => el('span', {}, el('kbd', { text: k }), t))),
-      el('p', { className: 'credit', text: '路線、坡度與建物取自 OpenStreetMap／Overture Maps（ODbL）、Copernicus DEM、SRTM；地表顏色取自 2025 年 11 月 Copernicus Sentinel-2 影像。非主辦單位作品，補給站確切位置為推估。' }))));
+      el('p', { className: 'credit', text: '路線、坡度與建物取自 OpenStreetMap／Overture Maps（ODbL）、Copernicus DEM、SRTM；地表顏色取自 2025 年 11 月 Copernicus Sentinel-2 影像。人物為 MakeHuman（CC0），跑姿取自 CMU 動作捕捉資料庫（mocap.cs.cmu.edu，NSF EIA-0196217 資助）。非主辦單位作品，補給站確切位置為推估。' }))));
   }
 
   // ---------- race ----------
-  race(course) {
+  race(course, race) {
     this.sheet?.remove();
-    this.course = course;
+    this.course = course; this.plan = race;
     const $ = (this.n = {});
     const gauge = (k, name) => [el('span', { text: name }), $[k + 'Box'] = el('i', {}, $[k] = el('u')), $[k + 'T'] = el('em', { className: 'num' })];
     this.live = [
@@ -92,7 +94,7 @@ export class Hud {
   }
   update(g) {
     const $ = this.n, b = g.body, km = b.s / 1000;
-    $.clock.textContent = clock(b.t); $.wall.textContent = `現在 ${wallClock(b.t)}`;
+    $.clock.textContent = clock(b.t); $.wall.textContent = `現在 ${wallClock(b.t, this.plan.start)}`;
     if (g.cut) {
       const left = g.cut.limit - b.t, eta = ((g.cut.km - km) * 1000) / Math.max(g.avg, 0.5);
       $.cut.textContent = `${g.cut.at} ${g.cut.label} 關門，還有 ${(g.cut.km - km).toFixed(1)} 公里、${clock(left)}`;
@@ -108,8 +110,8 @@ export class Hud {
     this.#gauge('legs', 1 - b.legs / 1.05, `${Math.round((1 - clamp(b.legs / 1.05, 0, 1)) * 100)}%`, 0.5, 0.28);
     this.#gauge('heat', 1 - b.heat / 3, `${(37 + b.heat).toFixed(1)}°C`, 0.5, 0.3);
     this.#gauge('res', b.reserve, `${Math.round(b.reserve * 100)}%`, 0.5, 0.25);
-    $.km.replaceChildren(el('b', { text: km.toFixed(2) }), ' / 42.195 公里');
-    $.rank.textContent = `全馬第 ${g.rank} 名，預估完賽 ${clock(g.eta)}`;
+    $.km.replaceChildren(el('b', { text: km.toFixed(2) }), ` / ${this.plan.length} 公里`);
+    $.rank.textContent = `${this.plan.short} 第 ${g.rank} 名，預估完賽 ${clock(g.eta)}`;
     $.gel.textContent = `吃能量膠 (G)，剩 ${g.gels} 包`; $.gel.disabled = !g.gels;
     for (const c of $.speeds.children) press(c, parseInt(c.textContent) === g.speed);
     press($.scenic, g.scenic); press($.sound, g.sound); press($.pause, g.paused);
@@ -156,8 +158,8 @@ export class Hud {
       g.lineTo(X(this.course.total), h - 13); g.closePath(); g.fillStyle = 'rgba(120,200,190,.42)'; g.fill();
       g.font = '12px "Noto Sans TC",sans-serif'; g.textAlign = 'center'; g.fillStyle = 'rgba(255,255,255,.85)';
       for (let k = 0; k <= 40; k += w < 700 ? 10 : 5) g.fillText(k, X(k * 1000), h - 1);
-      for (const st of STATIONS) { const x = X(st.km * 1000); g.fillStyle = '#f3c33c'; g.beginPath(); g.arc(x, h - 13, 3, 0, 7); g.fill(); }
-      if (w > 760) for (const v of SIGHTS) if (['文武廟', '日月潭纜車', '玄奘寺', '頭社盆地', '折返點', '水社隧道'].includes(v.name)) { g.fillStyle = 'rgba(255,255,255,.9)'; g.textAlign = v.km > 40 ? 'right' : 'center'; g.fillText(v.name, v.km > 40 ? w - 4 : X(v.km * 1000), Math.max(11, this.pY(this.course.pose(v.km * 1000).y) - 4)); }
+      for (const st of this.plan.stations) { const x = X(st.km * 1000); g.fillStyle = '#f3c33c'; g.beginPath(); g.arc(x, h - 13, 3, 0, 7); g.fill(); }
+      if (w > 760) for (const v of this.plan.sights) if (['文武廟', '日月潭纜車', '玄奘寺', '頭社盆地', '折返點', '水社隧道'].includes(v.name)) { g.fillStyle = 'rgba(255,255,255,.9)'; g.textAlign = v.km > this.plan.total / 1000 - 2 ? 'right' : 'center'; g.fillText(v.name, v.km > this.plan.total / 1000 - 2 ? w - 4 : X(v.km * 1000), Math.max(11, this.pY(this.course.pose(v.km * 1000).y) - 4)); }
     }
     const g = c.getContext('2d');
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.drawImage(this.pBase, 0, 0); g.scale(px, px);
@@ -166,7 +168,7 @@ export class Hud {
     g.fillStyle = '#ff7a4d'; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill();
   }
   #mapBase() {
-    const c = this.n.map, r = this.course.roads, all = Object.values(r);
+    const c = this.n.map, all = Object.values(this.course.roads).filter((q) => q.id !== 'spur' || this.plan.id === 'full');
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
     for (const q of all) for (let i = 0; i < q.n; i += 8) { x0 = Math.min(x0, q.x[i]); x1 = Math.max(x1, q.x[i]); z0 = Math.min(z0, q.z[i]); z1 = Math.max(z1, q.z[i]); }
     const k = Math.min((c.width - 50) / (x1 - x0), (c.height - 50) / (z1 - z0));
@@ -178,7 +180,7 @@ export class Hud {
     g.globalCompositeOperation = 'source-over'; g.strokeStyle = '#fff'; g.lineWidth = 5; g.lineJoin = 'round';
     for (const q of all) { const end = q.id === 'spur' ? this.course.turn / q.step : q.n; g.beginPath(); for (let i = 0; i < end; i += 4) g.lineTo(this.mx(q.x[i]), this.mz(q.z[i])); g.stroke(); }
     g.fillStyle = '#f3c33c';
-    for (const st of STATIONS) { const p = this.course.pose(st.km * 1000); g.beginPath(); g.arc(this.mx(p.x), this.mz(p.z), 6, 0, 7); g.fill(); }
+    for (const st of this.plan.stations) { const p = this.course.pose(st.km * 1000); g.beginPath(); g.arc(this.mx(p.x), this.mz(p.z), 6, 0, 7); g.fill(); }
   }
   #map(g0) {
     const c = this.n.map, g = c.getContext('2d');
@@ -189,11 +191,11 @@ export class Hud {
   // ---------- finish ----------
   finish(r) {
     for (const n of this.live) n.remove();
-    const rows = r.splits.map((s) => el('tr', {}, el('td', { text: s.km === 42.195 ? '終點' : `${s.km} 公里` }), el('td', { text: wallClock(s.t) }), el('td', { text: clock(s.t) }), el('td', { text: pace(s.v) }), el('td', { text: `${Math.round(s.gly)} 克` })));
+    const rows = r.splits.map((s) => el('tr', {}, el('td', { text: s === r.splits.at(-1) && r.ok ? '終點' : `${s.km} 公里` }), el('td', { text: wallClock(s.t, this.plan.start) }), el('td', { text: clock(s.t) }), el('td', { text: pace(s.v) }), el('td', { text: `${Math.round(s.gly)} 克` })));
     const eaten = Object.entries(r.taken).map(([k, n]) => `${ITEMS[k].name} ${n}`).join('、') || '什麼都沒吃';
     this.root.append(this.sheet = el('section', { className: 'sheet', id: 'done' }, el('div', { className: 'in' },
       el('h1', { text: r.ok ? '完賽！' : r.title }), el('p', { text: r.line }),
-      el('div', { className: 'top num' }, ...[['成績', clock(r.t)], ['距離', `${r.ok ? '42.195' : (r.s / 1000).toFixed(2)} 公里`], ['全馬名次', r.ok ? `${r.rank} / 1001` : '未完賽'], ['消耗', `${Math.round(r.kcal)} 大卡`]].map(([a, b]) => el('div', {}, a, el('b', { text: b })))),
+      el('div', { className: 'top num' }, ...[['成績', clock(r.t)], ['距離', `${r.ok ? this.plan.length : (r.s / 1000).toFixed(2)} 公里`], [`${this.plan.short} 名次`, r.ok ? `${r.rank} / ${r.size}` : '未完賽'], ['消耗', `${Math.round(r.kcal)} 大卡`]].map(([a, b]) => el('div', {}, a, el('b', { text: b })))),
       el('table', { className: 'num' }, el('tr', {}, ...['分段', '時刻', '累計', '區間配速', '剩餘肝醣'].map((t) => el('th', { text: t }))), ...rows),
       el('p', { text: `一路上吃了：${eaten}` }),
       el('strong', { text: '這場可以學到的事' }), el('ul', {}, ...r.tips.map((t) => el('li', { text: t }))),

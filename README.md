@@ -1,15 +1,15 @@
-# 日月潭環湖馬拉松模擬
+# 日月潭環湖路跑模擬
 
-在瀏覽器裡跑完 42.195 公里的日月潭環湖馬拉松。路線、坡度、湖岸與建物來自開放地圖與衛星資料，體能會跟著配速、坡度、氣溫和補給變化。
+在電腦瀏覽器裡跑日月潭 29 公里環湖路跑，沿路看風景；也可以選全馬 42.195 公里。路線、坡度、湖岸與建物來自開放地圖與衛星資料，體能會跟著配速、坡度、氣溫和補給變化。
 
 ## 怎麼玩
 
 ```
- 選跑者程度 → 06:30 起跑 → 用強度控制速度 → 補給站拿東西 → 三個關門點 → 完賽成績單
-                               │                   │
-                               │                   └ 醣、水、鈉、降溫，各要花幾秒
-                               └ 太快：爆發力見底、雙腿提早耗損
-                                 吃太少：約 30 公里後撞牆
+ 選 29K 或全馬、跑者、程度 → 起跑 → 用強度控制速度 → 補給站拿東西 → 關門點 → 完賽成績單
+                                              │                 │
+                                              │                 └ 醣、水、鈉、降溫，各要花幾秒
+                                              └ 太快：爆發力見底、雙腿提早耗損
+                                                吃太少：約 30 公里後撞牆
 ```
 
 | 按鍵 | 作用 |
@@ -20,9 +20,10 @@
 | G | 吃自己帶的能量膠（4 包） |
 | Z X | 時間變慢、變快（1、5、12、30 倍） |
 | C、拖曳滑鼠 | 切換視角、四處看 |
+| H | 收起介面，只看風景 |
 | 空白鍵 | 暫停 |
 
-手機可以用畫面上的按鈕。跑不順時在首頁把畫質改成「低」。
+以電腦為主，有獨立顯示卡時建議用「高」畫質。跑不順時遊戲會自動減輕畫面，也可以在首頁把畫質調低。
 
 ## 執行
 
@@ -38,10 +39,14 @@ npm run build:text  # 輸出到 dist-text/，給不接受 .bin、.glb 檔的網�
 
 ```
 tools/                     事前準備（Python）
-  fetch_data.py            下載開放資料
+  fetch_data.py            下載開放資料、掃描植物與材質、人體與動作資料
   build_world.py           → public/data   高程、路線、建物、湖岸
-  make_textures.py         → public/tex    柏油、牆、草、葉
-  blender/*.py             → public/assets 跑者、樹、文武廟等地標
+  make_textures.py         → public/tex    屋瓦、建物立面
+  scan_textures.py         → public/tex    實拍的柏油、落葉、草地、牆、樹皮
+  blender/foliage.py       → public/tex    用掃描植物拍出的枝葉
+  blender/trees.py         → public/assets 樹、芒草、蕨類
+  blender/landmarks.py     → public/assets 文武廟等地標
+  mh.py people.py          → public/assets 8 位跑者、衣服與跑姿
 src/                       遊戲（three.js）
   sim.js  race.js          體能、補給、關門時間、其他跑者（不含繪圖）
   course.js land.js        路線與地面
@@ -57,9 +62,11 @@ src/                       遊戲（three.js）
 
 | 項目 | 依據 |
 |---|---|
-| 路線順序、06:30 起跑、關門時間 | 2026 日月潭環湖馬拉松報名頁（2026-11-01，第 13 屆） |
+| 路線順序、起跑（全馬 06:30、29K 06:35）、關門時間 | 2026 日月潭環湖馬拉松報名頁（2026-11-01，第 13 屆） |
 | 道路形狀、建物、碼頭、纜車 | OpenStreetMap（經 Overture Maps） |
-| 坡度 | Copernicus DEM 與 SRTM，經平滑。模型總爬升約 775 公尺，主辦公布約 948 公尺 |
+| 29K 終點關門 11:05 | 由起跑時間加限時 4 小時 30 分算出，主辦沒有直接寫 |
+| 29K 長度 | 模型量得 28.57 公里 |
+| 坡度 | Copernicus DEM 與 SRTM，經平滑。全馬總爬升約 775 公尺（主辦約 948），29K 約 450 公尺（主辦約 615） |
 | 山林與田地的顏色 | Sentinel-2，2025-11-22 |
 | **14 個補給站的確切位置** | **推估**。主辦只以圖片公布，這裡依公布的地標均勻安排 |
 | 補給站食物 | 基本項目依主辦，茶葉蛋、烤麻糬、冰棒等依跑者心得 |
@@ -73,4 +80,7 @@ src/                       遊戲（three.js）
 - Copernicus DEM GLO-30：© DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA。
 - Contains modified Copernicus Sentinel data 2025。
 - SRTM：NASA，公有領域。
+- 人體、臉、皮膚、頭髮、衣服：MakeHuman，CC0（經 npm `ara3d-data`）。
+- 跑步與走路動作：The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.（經 npm `ara3d`，MIT）
+- 植物、柏油、地面、牆面與樹皮掃描：Poly Haven，CC0。
 - three.js：MIT。

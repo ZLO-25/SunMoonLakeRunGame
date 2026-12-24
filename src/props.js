@@ -1,6 +1,7 @@
 // Race furniture: start gate, aid stations, cones, distance boards, lamps and name signs.
 import * as THREE from 'three';
 import { wire } from './core.js';
+import { look } from './crowd.js';
 import { build } from './places.js';
 import { SIGHTS, STATIONS } from './race.js';
 import { ITEMS } from './sim.js';
@@ -35,6 +36,8 @@ export class Props {
     this.#boards();
     this.#cones();
   }
+  /** Distance boards of one race only, where the two part ways. */
+  show(race) { for (const [k, list] of Object.entries(this.boards)) for (const b of list) b.visible = k === race; }
   update(t) { this.startSign.visible = t < 900; this.finishSign.visible = t >= 900; }
   #put(obj, s, lane, turn = 0, dy = 0) {
     const p = this.course.pose(s, lane);
@@ -50,7 +53,7 @@ export class Props {
       k.addColorStop(0, '#0b4f6c'); k.addColorStop(1, '#11808a');
       c.fillStyle = k; c.fillRect(0, 0, w, h);
       c.fillStyle = '#f3c33c'; c.fillRect(0, h - 0.14, w, 0.14);
-      text(c, '日月潭環湖馬拉松', w * 0.40, h * 0.47, 0.88, '#fff', 800);
+      text(c, '日月潭環湖路跑', w * 0.40, h * 0.47, 0.88, '#fff', 800);
       text(c, label, w * 0.84, h * 0.47, 0.72, '#f3c33c', 800);
     }, 96);
     // the race starts and finishes through the same gate in the same direction, so the sign changes over
@@ -83,20 +86,30 @@ export class Props {
     const r = rng(st.no * 31);
     for (let i = 0; i < 6; i++) {
       const p = this.course.pose(s - 5 + i * 2.1, lane + (i % 2 ? 0.2 : 0.8));
-      this.staff.push({ id: 20000 + st.no * 10 + i, x: p.x, y: this.land.height(p.x, p.z), z: p.z, heading: p.heading + Math.PI / 2 * side + (r() - 0.5) * 0.6, clip: 2, rate: 0.25 + r() * 0.2, ph: r(),
-        look: { skin: 0xd6a07a, top: 0xf28c1e, bottom: 0x1b2a4a, shoe: 0xdddddd, cap: r() < 0.6 ? 0xf28c1e : 0x17120f, tall: 0.94 + r() * 0.1, wide: 1 + r() * 0.1 } });
+      this.staff.push({ id: 20000 + st.no * 10 + i, x: p.x, y: this.land.height(p.x, p.z), z: p.z, heading: p.heading + Math.PI / 2 * side + (r() - 0.5) * 0.6, clip: ['offer', 'cheer', 'stand', 'offer', 'cheer', 'stand'][i], rate: 0.25 + r() * 0.2, ph: r(),
+        look: { ...look(st.no * 10 + i), top: 0xf28c1e, trim: 0xf28c1e, cap: r() < 0.6 ? 0xf28c1e : null, glasses: false, bib: false } });
     }
   }
   #boards() {
-    for (let k = 1; k <= 42; k++) {
+    // both races share the first 25 boards; after the split each has its own
+    const board1 = (k, name, race) => {
       const b = board(0.95, 1.25, (c, w, h) => {
         c.fillStyle = k % 5 ? '#ffffff' : '#f3c33c'; c.fillRect(0, 0, w, h);
         c.fillStyle = '#0b4f6c'; c.fillRect(0, 0, w, 0.24);
-        text(c, '全程馬拉松', w / 2, 0.125, 0.13, '#fff', 700);
+        text(c, name, w / 2, 0.125, 0.13, '#fff', 700);
         text(c, String(k), w / 2, 0.68, 0.62, '#0b2f3f', 800);
         text(c, 'KM', w / 2, 1.10, 0.18, '#0b2f3f', 700);
       });
-      this.#put(b, k * 1000, 4.85, 0, 1.0);
+      this.course.race = race;
+      this.#put(b, k * 1000, 5.2, 0, 1.45);
+      this.course.race = 'full';
+      return b;
+    };
+    this.boards = { loop: [], full: [] };
+    for (let k = 1; k <= 42; k++) {
+      const shared = k * 1000 < this.course.split, b = board1(k, shared ? '日月潭環湖' : '全程馬拉松', 'full');
+      if (!shared) this.boards.full.push(b);
+      if (!shared && k * 1000 < this.course.total29) this.boards.loop.push(board1(k, '29K 環湖', 'loop'));
     }
     for (const v of SIGHTS.slice(1)) {
       const b = board(2.6, 0.75, (c, w, h) => { // brown scenic-area sign
