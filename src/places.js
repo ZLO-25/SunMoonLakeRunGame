@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BASE, U, tex, wire } from './core.js';
+import { U, bytes, tex, wire } from './core.js';
 import { clamp, lerp, rng } from './util.js';
 
 // east, north, turn (degrees clockwise from facing south), level pad radius, keep-clear radius
@@ -18,7 +18,7 @@ export const SITES = {
 const REPLACED = /^(玄奘寺|玄光寺|慈恩塔|文廟|武廟|月老廟)$/;
 
 export async function loadLandmarks() {
-  const glb = await new GLTFLoader().loadAsync(`${BASE}assets/landmarks.glb`);
+  const glb = await new GLTFLoader().parseAsync(await bytes('assets/landmarks.glb'), '');
   const roof = tex('tile.jpg'), roofN = tex('tile_n.jpg', { srgb: false }), wall = tex('wall.jpg'), turf = tex('grass.jpg');
   const v = { vertexColors: true, envMapIntensity: 0.8 };
   const mats = {

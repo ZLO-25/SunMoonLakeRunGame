@@ -81,3 +81,25 @@ export function tex(name, { srgb = true, repeat = true, flip = true } = {}) {
   t.anisotropy = quality.aniso;
   return t;
 }
+
+/** Any file as an ArrayBuffer; `onByte` hears the size of each piece as it arrives. */
+export async function read(path, onByte) {
+  const r = await fetch(BASE + path);
+  if (!r.ok) throw new Error(`${path} ${r.status}`);
+  const reader = r.body.getReader(), parts = [];
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return new Blob(parts).arrayBuffer();
+    parts.push(value); onByte?.(value.length);
+  }
+}
+/**
+ * A binary file. Some hosts serve only text and pictures, so the `text` build carries the same
+ * bytes as base64 inside JSON (see vite.config.js).
+ */
+export async function bytes(path, onByte) {
+  if (import.meta.env?.MODE !== 'text') return read(path, onByte);
+  const s = atob(JSON.parse(new TextDecoder().decode(await read(`${path}.json`, onByte)))), out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out.buffer;
+}

@@ -31,6 +31,7 @@ npm install
 npm run dev      # 開發
 npm test         # 體能模型與路線測試
 npm run build    # 輸出到 dist/，可放在任何靜態網站
+npm run build:text  # 輸出到 dist-text/，給不接受 .bin、.glb 檔的網站
 ```
 
 ## 程式怎麼分工

@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { BASE, MAP, U } from './core.js';
+import { BASE, MAP, U, bytes, read } from './core.js';
 import { Course } from './course.js';
 import { Crowd, loadRunner } from './crowd.js';
 import { Forest, loadTrees } from './forest.js';
@@ -24,28 +24,12 @@ export const LEVEL = {
   high: { px: 1.5, mirror: 1024, reach: 1150, near: 84, low: 40, shadow: 4096, msaa: 4, crowd: [24, 130], bloom: true },
 };
 
-async function bytes(url, onByte) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${url} ${r.status}`);
-  const reader = r.body.getReader(), parts = [];
-  let n = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value); n += value.length; onByte(value.length);
-  }
-  const out = new Uint8Array(n);
-  let o = 0;
-  for (const p of parts) { out.set(p, o); o += p.length; }
-  return out.buffer;
-}
-
 export async function loadData(progress) {
   let got = 0;
   const TOTAL = 5.0e6, tick = (n) => { got += n; progress(Math.min(0.6, (got / TOTAL) * 0.6), '讀取地形與路線'); };
-  const json = async (n) => JSON.parse(new TextDecoder().decode(await bytes(`${BASE}data/${n}`, tick)));
+  const json = async (n) => JSON.parse(new TextDecoder().decode(await read(`data/${n}`, tick)));
   const image = (n) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = `${BASE}data/${n}`; });
-  const [h, far, route, places, colour, cover] = await Promise.all([bytes(`${BASE}data/height.bin`, tick), bytes(`${BASE}data/far.bin`, tick), json('route.json'), json('places.json'), image('colour.jpg'), image('cover.png')]);
+  const [h, far, route, places, colour, cover] = await Promise.all([bytes('data/height.bin', tick), bytes('data/far.bin', tick), json('route.json'), json('places.json'), image('colour.jpg'), image('cover.png')]);
   const c = document.createElement('canvas');
   c.width = cover.width; c.height = cover.height;
   const g = c.getContext('2d', { willReadFrequently: true });

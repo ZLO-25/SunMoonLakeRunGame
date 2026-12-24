@@ -1,7 +1,7 @@
 // Forest: Blender tree meshes near the runner, billboards baked from those same meshes beyond.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { BASE, MAP, U, tex, wire } from './core.js';
+import { MAP, U, bytes, tex, wire } from './core.js';
 import { noise2 } from './land.js';
 import { clamp, rng } from './util.js';
 
@@ -10,7 +10,7 @@ const LOW = ['bush', 'fern', 'silver'];
 const VIEWS = 8, TILE = 128, CELL = 256;
 
 export async function loadTrees() {
-  const glb = await new GLTFLoader().loadAsync(`${BASE}assets/trees.glb`);
+  const glb = await new GLTFLoader().parseAsync(await bytes('assets/trees.glb'), '');
   const out = {};
   glb.scene.traverse((o) => {
     if (!o.isMesh) return;

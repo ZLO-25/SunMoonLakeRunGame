@@ -1,10 +1,10 @@
 // Runners and volunteers: one sculpted body, animated on the GPU from baked frames.
 import * as THREE from 'three';
-import { BASE, wire } from './core.js';
+import { BASE, bytes, wire } from './core.js';
 import { rng } from './util.js';
 
 export async function loadRunner() {
-  const [meta, buf] = await Promise.all([fetch(`${BASE}assets/runner.json`).then((r) => r.json()), fetch(`${BASE}assets/runner.bin`).then((r) => r.arrayBuffer())]);
+  const [meta, buf] = await Promise.all([fetch(`${BASE}assets/runner.json`).then((r) => r.json()), bytes('assets/runner.bin')]);
   return meta.lods.map((l) => {
     const n = l.verts, F = l.frames, pos = new Int16Array(buf, l.at.pos, n * F * 3), nor = new Int8Array(buf, l.at.nor, n * F * 3);
     const P = new Float32Array(n * F * 4), Nn = new Float32Array(n * F * 4);
