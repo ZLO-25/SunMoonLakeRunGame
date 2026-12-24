@@ -1,0 +1,289 @@
+// One race: input, the clock, the body, the tables, the camera.
+import * as THREE from 'three';
+import { CUTOFFS, Field, SIGHTS, STATIONS } from './race.js';
+import { Body, ITEMS, airTemp, clock, wallClock } from './sim.js';
+import { clamp, lerp, smooth } from './util.js';
+
+const ME = { skin: 0xd6a07a, top: 0x0f8f96, bottom: 0x14171c, shoe: 0xff5a1f, cap: 0xf4f4f0, tall: 1, wide: 1 };
+
+export class Game {
+  constructor(world, hud, sound) {
+    this.world = world; this.hud = hud; this.sound = sound; this.course = world.course;
+    this.mode = 'menu'; this.beat = 0; this.scenic = true; this.first = false; this.paused = false;
+    this.yaw = 0; this.pitch = 0; this.real = 0; this.phase = 0; this.lane = this.wantLane = 1.6;
+    this.keys = new Set();
+    this.pos = new THREE.Vector3();
+    this.field = new Field(this.course);
+    this.#input();
+    addEventListener('resize', () => world.resize());
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this.mode === 'race') this.paused = true; });
+  }
+  dirSign() { return 1; }
+
+  start(level, speed) {
+    this.body = new Body(level);
+    this.speed = speed; this.effort = 0.82; this.gels = 4; this.mode = 'race'; this.count = 3.6;
+    this.splits = []; this.seen = new Set(); this.passed = new Set(); this.table = null; this.here = {}; this.yaw = this.pitch = 0; this.rank = 1;
+    this.sound.start();
+    this.hud.race(this.course);
+    this.hud.sight(SIGHTS[0]);
+    this.seen.add(SIGHTS[0].name);
+    this.draw(true);
+  }
+  setSpeed(v) { this.speed = v; }
+  setEffort(v) { this.effort = clamp(v, 0.3, 1.15); }
+
+  #input() {
+    const view = this.world.renderer.domElement;
+    addEventListener('keydown', (e) => {
+      if (this.mode !== 'race') return;
+      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(k)) e.preventDefault();
+      this.keys.add(k);
+      if (e.repeat) return;
+      if (k === ' ') this.paused = !this.paused;
+      if (k === 'c') this.first = !this.first;
+      if (k === 'g') this.gel();
+      if (k === 'm') this.sound.on = !this.sound.on;
+      if (k === 'z' || k === 'x') { const o = [1, 5, 12, 30], i = o.indexOf(this.speed); this.speed = o[clamp(i + (k === 'x' ? 1 : -1), 0, 3)]; }
+      if (this.table && /^[1-9]$/.test(k)) { const id = this.table.items[k - 1]; if (id) this.take(id); }
+      if (k === 'Enter' && this.table) { e.preventDefault(); this.leave(); }
+    });
+    addEventListener('keyup', (e) => this.keys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key));
+    addEventListener('blur', () => this.keys.clear());
+    let drag = null;
+    view.addEventListener('pointerdown', (e) => { drag = [e.clientX, e.clientY]; view.setPointerCapture(e.pointerId); });
+    view.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      this.yaw += (drag[0] - e.clientX) * 0.005; this.pitch = clamp(this.pitch + (drag[1] - e.clientY) * 0.003, -0.7, 0.9);
+      drag = [e.clientX, e.clientY]; this.looked = this.real;
+    });
+    for (const n of ['pointerup', 'pointercancel']) view.addEventListener(n, () => (drag = null));
+  }
+
+  // ---------- food ----------
+  take(id) {
+    if (!this.table || this.mode !== 'race') return;
+    this.body.take(id);
+    this.here[id] = (this.here[id] ?? 0) + 1;
+    this.sound.cup();
+  }
+  gel() {
+    if (!this.gels) return;
+    this.gels--; this.body.take('gel'); this.sound.cup();
+    this.hud.say('吃下一包能量膠，大約 20 分鐘內慢慢吸收');
+  }
+  leave() { this.left = this.table; this.table = null; this.body.pause = Math.min(this.body.pause, 6); }
+  advice() {
+    const b = this.body, out = [];
+    if (b.dry > 0.012 && b.gut.ml < 450) out.push('water');
+    if (b.gut.carb < 28 && b.gly < 400) out.push('carb');
+    if (b.na > 1.1) out.push('na');
+    if (b.heat > 1.5) out.push('cool');
+    return out;
+  }
+
+  // ---------- step ----------
+  /** Time multiplier right now: slows by itself for tables and sights when asked to. */
+  rate() {
+    if (this.speed <= 3) return this.speed;
+    if (this.table) return Math.min(this.speed, 3);
+    let r = this.speed;
+    if (this.scenic) {
+      const km = this.body.s / 1000;
+      for (const st of STATIONS) { const d = (st.km - km) * 1000; if (d > 0 && d < 160) r = Math.min(r, lerp(3, this.speed, d / 160)); }
+      for (const v of SIGHTS) { const d = Math.abs(v.km - km) * 1000; if (v.km > 0 && d < 260) r = Math.min(r, lerp(4, this.speed, smooth(90, 260, d))); }
+    }
+    return Math.max(1, r);
+  }
+
+  advance(real) {
+    const b = this.body, h = this.hud;
+    if (this.keys.has('ArrowUp') || this.keys.has('w')) this.setEffort(this.effort + real * 0.16);
+    if (this.keys.has('ArrowDown') || this.keys.has('s')) this.setEffort(this.effort - real * 0.16);
+    const side = (this.keys.has('ArrowRight') || this.keys.has('d') ? 1 : 0) - (this.keys.has('ArrowLeft') || this.keys.has('a') ? 1 : 0);
+    this.wantLane += side * real * 2.4;
+    if (this.count > 0) {
+      const n = Math.ceil(this.count - 0.6);
+      this.count -= real;
+      const m = Math.ceil(this.count - 0.6);
+      if (m !== n) { h.say(m > 0 ? String(m) : '起跑！'); this.sound.chime(m <= 0); }
+      if (this.count > 0.6) return;
+      if (this.count > 0) this.count = 0;
+    }
+    let left = real * this.rate();
+    while (left > 0) {
+      const dt = Math.min(left, 0.5);
+      left -= dt;
+      b.step(dt, this.effort, this.course.grade(b.s), airTemp(6.5 + b.t / 3600));
+      if (this.#marks()) return;
+    }
+    for (const e of b.events.splice(0)) {
+      const t = { cramp: '抽筋了！先放慢，補鹽和水', wall: '撞牆了：肝醣快用完，趕快補醣並降低強度', dry: '脫水超過 2.5%，下一站多喝水', blown: '氣力放盡，強度太高撐不住了' }[e];
+      h.say(t, true); this.sound.chime(false);
+    }
+  }
+  /** Split times, tables, sights, cut-offs. Returns true when the race is over. */
+  #marks() {
+    const b = this.body, km = b.s / 1000, spur = [1, 2].includes(this.course.locate(b.s).span);
+    this.wantLane = clamp(this.wantLane, spur ? 0.6 : -3.7, 3.7);
+    const next = (this.splits.length + 1) * 5;
+    if (km >= next && next < 42) this.#split(next);
+    for (const v of SIGHTS) if (!this.seen.has(v.name) && km > v.km - 0.12) { this.seen.add(v.name); this.hud.sight(v); }
+    const st = STATIONS.find((q) => km > q.km - 0.03 && km < q.km + 0.045);
+    if (st && st !== this.table && st !== this.left) { this.table = st; this.here = {}; this.wantLane = 2.9; }
+    if (!st) { if (this.table && !Object.keys(this.here).length) this.hud.say(`沒拿東西就離開了補給站 ${this.table.no}`); this.table = this.left = null; }
+    for (const c of CUTOFFS) if (!this.passed.has(c.km)) {
+      if (b.t > c.limit) { this.#end(false, `在「${c.at}」被關門`, `${c.label} 的關門時間到了，你在 ${km.toFixed(1)} 公里處，收容車來接你。`); return true; }
+      if (km >= c.km) { this.passed.add(c.km); if (c.km < 42) this.hud.say(`通過${c.at}關門點，提早 ${clock(c.limit - b.t)}`); }
+    }
+    if (b.s >= this.course.total) { b.s = this.course.total; this.#split(42.195); this.#end(true); return true; }
+    return false;
+  }
+  #split(km) {
+    const p = this.splits.at(-1) ?? { km: 0, t: 0 }, b = this.body;
+    this.splits.push({ km, t: b.t, v: ((km - p.km) * 1000) / (b.t - p.t), gly: b.gly });
+  }
+  #end(ok, title = '', line = '') {
+    const b = this.body, tips = [];
+    this.mode = 'done'; this.table = null;
+    this.field.update(b.t);
+    const first = this.splits[0]?.v, rest = this.splits.slice(1, 6).reduce((s, q, _, a) => s + q.v / a.length, 0);
+    if (first && rest && first > rest * 1.07) tips.push('前 5 公里明顯比後面快。起跑人多又是緩坡，刻意壓低一點，後段會省下更多時間。');
+    if (b.gly < 60) tips.push(`肝醣幾乎見底。這場燒掉約 ${Math.round(b.kcal)} 大卡，身體只存得下一部分，每 30 到 40 分鐘要補 20 到 30 克醣。`);
+    if (b.dry > 0.025) tips.push('脫水超過體重 2.5%，心率會上升、配速會掉。每一站都喝一杯比渴了再灌有用。');
+    if (b.na > 2.4) tips.push('流失的鈉補得不夠，抽筋風險變高。運動飲料、鹽、熱湯都能補。');
+    if (b.legs > 0.85) tips.push('雙腿耗損很重。30 公里前的長下坡如果衝太快，最後 9 公里的爬坡就要還。');
+    if (!ok) tips.push('最後 10 公里幾乎都在爬坡，前段要替它留時間。把強度往上調 3% 到 5%，或在補給站少停幾秒，都能多換幾分鐘。');
+    if (!tips.length) tips.push('配速和補給都很穩。想更快，可以把 26 到 32 公里的下坡放輕鬆，把力氣留給回程爬坡。');
+    const goal = b.level.goal;
+    if (ok) line = b.t <= goal ? `達成 ${clock(goal)} 的目標，在 ${wallClock(b.t)} 回到向山。` : `在 ${wallClock(b.t)} 回到向山，比目標慢 ${clock(b.t - goal)}。`;
+    this.sound.chime(ok);
+    this.hud.finish({ ok, title, line, t: b.t, s: b.s, rank: this.field.rank(b.s, b.t), kcal: b.kcal, splits: this.splits, taken: b.taken, tips });
+  }
+
+  // ---------- picture ----------
+  people() {
+    const c = this.course, out = [], me = this.pos, t = this.body?.t ?? -30, q = {}, eye = this.world.camera.position;
+    this.field.update(t);
+    for (const p of this.field.people) {
+      if (p.s >= (p.half ? c.total29 : c.total) - 1) continue;
+      let s = p.s;
+      if (t < p.start) s = Math.max(0, 2 - p.start * 0.28 % 60); // queueing behind the line
+      const loc = p.half ? c.locate29(s) : c.locate(s), r = loc.road, i = Math.min(r.n - 1, Math.round(loc.u / r.step));
+      if (Math.abs(r.x[i] - me.x) > 210 || Math.abs(r.z[i] - me.z) > 210) continue;
+      const spur = loc.span === 1 || loc.span === 2;
+      let lane = spur ? p.lane : (p.lane - 0.6) * 2.35 - 3.3;
+      c.pose(s, lane, q, loc);
+      let d = Math.hypot(q.x - me.x, q.z - me.z);
+      if (d < 1.3) { lane += (lane >= this.lane ? 1 : -1) * (1.3 - d); c.pose(s, lane, q, loc); }
+      if (Math.hypot(q.x - eye.x, q.z - eye.z) < 1.9) continue; // never fill the lens
+      const slow = p.T > (p.half ? 4.2 : 6.1) * 3600 && q.grade > 0.03;
+      out.push({ id: p.id, x: q.x, y: q.y + 0.03, z: q.z, heading: q.heading, clip: t < p.start ? 2 : slow ? 1 : 0, phase: p.ph + this.beat * (slow ? 0.8 : p.cad / 2.8), d });
+    }
+    for (const w of this.world.props.staff) {
+      const d = Math.hypot(w.x - me.x, w.z - me.z);
+      if (d < 160) out.push({ ...w, d, phase: w.ph + this.real * w.rate });
+    }
+    return out.sort((a, b) => a.d - b.d);
+  }
+  place() { // put runner and camera
+    const w = this.world, cam = w.camera, s = this.body?.s ?? 2, p = this.course.pose(s, this.lane);
+    this.pos.set(p.x, p.y, p.z);
+    this.grade = p.grade;
+    const run = this.mode === 'race' && this.body.v > 0.3, bob = run ? Math.abs(Math.sin(this.beat * Math.PI * 2)) * 0.035 : 0;
+    cam.rotation.order = 'YXZ';
+    if (this.first) {
+      cam.position.set(p.x, p.y + 1.62 + bob, p.z);
+      const a = this.course.pose(Math.min(s + 9, this.course.total), this.lane);
+      this.head = turn(this.head ?? p.heading, Math.atan2(-(a.x - p.x) || -p.dx, -(a.z - p.z) || -p.dz), 0.12);
+      cam.rotation.set(this.pitch - 0.02 + Math.atan(p.grade) * 0.6, this.head + this.yaw, 0);
+    } else {
+      // trail along the course itself, so the camera never cuts through a hillside
+      const back = this.course.pose(Math.max(0, s - 5.2), this.lane * 0.75 - 0.7), k = s < 5.2 ? 5.2 - s : 0;
+      let x = back.x - back.dx * k, z = back.z - back.dz * k, y = Math.max(back.y, p.y - 0.4) + 2.35;
+      if (Math.abs(this.yaw) > 0.01) { // orbit when looking round, staying above the ground
+        const dx = x - p.x, dz = z - p.z, c = Math.cos(this.yaw), n = Math.sin(this.yaw);
+        x = p.x + dx * c + dz * n; z = p.z - dx * n + dz * c;
+        y = Math.max(y, w.land.height(x, z) + 1.2);
+      }
+      y += Math.max(0, -this.pitch) * 6;
+      const at = new THREE.Vector3(p.x, p.y + 1.45 + Math.max(0, this.pitch) * 6, p.z);
+      const f = this.course.pose(Math.min(s + 12, this.course.total), this.lane);
+      if (Math.abs(this.yaw) < 0.4) at.lerp(new THREE.Vector3(f.x, f.y + 1.5, f.z), 0.35);
+      cam.position.set(x, y, z);
+      cam.up.set(0, 1, 0);
+      cam.lookAt(at);
+    }
+  }
+  draw(settle = false) {
+    const w = this.world, t = this.body?.t ?? -30;
+    this.place();
+    if (settle) w.settle(this.pos.x, this.pos.z); else w.stream(this.pos.x, this.pos.z);
+    const crowd = this.people();
+    if (this.mode !== 'done' && !this.first) {
+      const p = this.course.pose(this.body?.s ?? 2, this.lane), v = this.body?.v ?? 0;
+      crowd.unshift({ id: 'me', look: ME, x: p.x, y: p.y + 0.03, z: p.z, heading: p.heading, clip: v < 0.4 ? 2 : v < 2.0 ? 1 : 0, phase: v < 0.4 ? this.real * 0.3 : this.beat, d: 0 });
+    }
+    w.ring.visible = this.mode === 'race' && !this.first;
+    w.ring.position.set(this.pos.x, this.pos.y + 0.09, this.pos.z);
+    w.crowd.draw(crowd);
+    w.places.update(t + 3000, true);
+    w.props.update(t);
+    w.render(6.5 + t / 3600, this.pos, this.real);
+  }
+  /** The title picture: sunrise over the lake from the shore road. */
+  preview(settle = true) {
+    const w = this.world, p = this.course.pose(1500, -3), cam = w.camera;
+    this.beat ??= 0;
+    this.pos.set(p.x, p.y, p.z);
+    cam.position.set(p.x, p.y + 7.5, p.z); cam.rotation.order = 'YXZ';
+    cam.rotation.set(-0.05, p.heading - 0.9 + Math.sin(this.real * 0.05) * 0.18, 0);
+    if (settle) w.settle(p.x, p.z);
+    w.ring.visible = false;
+    w.crowd.draw([]);
+    w.places.update(this.real + 60, true);
+    w.render(7.05, this.pos, this.real);
+  }
+
+  frame(real) {
+    this.real += real;
+    if (this.mode === 'race' && !this.paused) {
+      this.advance(real);
+      this.lane += clamp(this.wantLane - this.lane, -real * 2.2, real * 2.2);
+      // feet keep a human rhythm even when the clock is fast
+      const v = this.body.v, cad = v > 0.3 ? clamp(1.05 + v * 0.13, 1, 1.75) * (v < 2 ? 0.8 : 1) : 0, before = this.beat;
+      this.beat += real * cad;
+      if (Math.floor(before * 2) !== Math.floor(this.beat * 2)) { this.sound.step(clamp(v / 4, 0.4, 1)); if (Math.floor(this.beat * 2) % 4 === 0) this.sound.breath(clamp((this.effort - 0.5) * 2, 0.2, 1.2), Math.floor(this.beat * 2) % 8 === 0); }
+      if (!this.drag && this.real - (this.looked ?? -9) > 2.5) { this.yaw *= Math.exp(-real * 1.8); this.pitch *= Math.exp(-real * 1.8); }
+    } else if (this.mode === 'menu') { this.preview(false); return; }
+    this.draw();
+    if (this.mode === 'race') this.#show(real);
+  }
+  #show(real) {
+    this.tick = (this.tick ?? 0) - real;
+    if (this.tick > 0) return;
+    this.tick = 0.12;
+    const b = this.body, km = b.s / 1000;
+    this.rank = this.field.rank(b.s, b.t);
+    const avg = b.t > 30 ? b.s / b.t : b.vth * 0.85, eq = this.course.eq, done = eq[Math.min(eq.length - 1, Math.floor(b.s / 20))];
+    this.hud.update({ body: b, effort: this.effort, grade: this.grade, gels: this.gels, speed: this.speed, scenic: this.scenic, sound: this.sound.on, paused: this.paused, rank: this.rank, avg,
+      eta: b.s > 300 ? b.t + (eq.at(-1) - done) / (done / b.t) : b.level.goal, cut: CUTOFFS.find((c) => c.km > km), x: this.pos.x, z: this.pos.z });
+    this.hud.station(this.table, this.table ? this.advice() : [], this.here);
+    this.sound.ambient(this.world.land.coverAt(this.pos.x, this.pos.z, 0) * 0.6 + 0.4, this.table || b.s < 200 || b.s > 41900 ? 1 : 0.12, b.v / 4);
+  }
+  loop() {
+    let last = performance.now(), slow = 0;
+    const go = (now) => {
+      requestAnimationFrame(go);
+      const dt = Math.min((now - last) / 1000, 0.1);
+      last = now;
+      this.frame(dt);
+      // drop resolution, a step at a time, if the machine cannot keep up
+      slow = lerp(slow, dt, 0.03);
+      if (this.mode === 'race' && slow > 0.036 && (this.world.scale ?? 1) > 0.5 && this.real - (this.scaled ?? 0) > 4) { this.world.scale = (this.world.scale ?? 1) * 0.82; this.world.resize(); this.scaled = this.real; }
+    };
+    requestAnimationFrame(go);
+  }
+}
+function turn(a, b, k) { return a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k; }

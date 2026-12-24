@@ -1,0 +1,42 @@
+import * as THREE from 'three';
+import { Sound } from './audio.js';
+import { BASE } from './core.js';
+import { Game } from './game.js';
+import { Hud } from './hud.js';
+import './style.css';
+import { World } from './world.js';
+
+const params = new URLSearchParams(location.search);
+const saved = (() => { try { return JSON.parse(localStorage.getItem('sml-run')) ?? {}; } catch { return {}; } })();
+const coarse = matchMedia('(pointer: coarse)').matches;
+const state = { level: 'city', speed: 12, quality: coarse ? 'low' : 'mid', ...saved, ...(params.get('q') && { quality: params.get('q') }) };
+const keep = () => { try { localStorage.setItem('sml-run', JSON.stringify({ level: state.level, speed: state.speed, quality: state.quality })); } catch { /* private window */ } };
+
+let game;
+const act = {
+  start: (b) => { keep(); b.textContent = '前往起跑線…'; b.disabled = true; setTimeout(() => game.start(state.level, state.speed), 40); },
+  again: () => location.reload(),
+  option: (k) => { keep(); if (k === 'quality') location.reload(); },
+  speed: (v) => game.setSpeed(v), scenic: () => (game.scenic = !game.scenic), camera: () => (game.first = !game.first),
+  sound: () => (game.sound.on = !game.sound.on), pause: () => (game.paused = !game.paused),
+  effort: (d) => game.setEffort(game.effort + d), setEffort: (v) => game.setEffort(v), side: (d) => (game.wantLane += d * 0.8 * game.dirSign()),
+  take: (id) => game.take(id), leave: () => game.leave(), gel: () => game.gel(),
+};
+const hud = new Hud(document.getElementById('ui'), act);
+
+try {
+  const world = await World.create(document.getElementById('view'), state.quality, (p, t) => hud.progress(p, t));
+  hud.shore = await fetch(`${BASE}data/shore.json`).then((r) => r.json());
+  game = new Game(world, hud, new Sound());
+  hud.progress(0.9, '日出前最後準備');
+  await new Promise((r) => setTimeout(r, 30));
+  game.preview();
+  hud.menu(state);
+  window.game = game;
+  window.THREE = THREE;
+  if (!params.has('still')) game.loop();
+  window.ready = true;
+} catch (e) {
+  console.error(e);
+  hud.fail(/webgl/i.test(e.message) ? '這台裝置的瀏覽器沒有開啟 WebGL，請換 Chrome、Edge 或 Safari 再試。' : '載入失敗，請重新整理。若是直接開檔案，請改用網址開啟。');
+}
