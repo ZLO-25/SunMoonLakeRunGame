@@ -16,7 +16,8 @@ SRC, OUT = ROOT / "tools/.cache/polyhaven_tex", ROOT / "public/tex"
 SCANS = {
     "asphalt": ("asphalt_04", (56, 56, 57), 1.25, 1024), "litter": ("forest_leaves_03", (77, 64, 40), 1.0, 1024),
     "grass": ("forrest_ground_01", (66, 75, 34), 1.0, 1024), "cut": ("forest_ground_04", (112, 96, 74), 1.0, 1024),
-    "bark": ("tree_bark_03", (85, 78, 64), 1.0, 1024), "wall": ("concrete_layers_02", (135, 134, 126), 1.1, 1024),
+    "bark": ("tree_bark_03", (85, 78, 64), 1.0, 1024), "wall": ("worn_mossy_plasterwall", (128, 125, 114), 1.0, 1024),
+    "rubble": ("rock_wall_13", (104, 98, 86), .8, 1024), "mosswall": ("stone_wall_05", (92, 91, 78), 1.0, 1024),
 }
 
 
@@ -29,12 +30,10 @@ for name, (source, mean, keep, size) in SCANS.items():
     m = a.mean((0, 1))
     grey = a.mean(2, keepdims=True)
     a = (a - m) * keep * (np.mean(mean) / 255 / m.mean()) + np.array(mean) / 255
-    if name == "wall":  # rain streaks, and moss where water sits
-        run = np.asarray(Image.fromarray(fbm(1024, 5, 4, 200, .8)).resize((1024, 6144), 3))[:1024]
-        damp = fbm(1024, 9, 2, 30, 1.2)
-        a *= 1 - .42 * np.clip((run - .52) * 3, 0, 1)[..., None] * np.clip(damp * 1.6 - .3, 0, 1)[..., None]
-        moss = scan("concrete_moss") * .62
-        k = np.clip((damp * .7 + fbm(1024, 11, 16, 256, .6) * .5 - .66) * 5, 0, .85)[..., None]
+    if name in ("rubble", "mosswall"):  # moss creeps over the stones
+        damp = fbm(1024, 9, 2, 30, 1.2) * .7 + fbm(1024, 11, 16, 256, .6) * .5
+        k = np.clip((damp - (.78 if name == "rubble" else .44)) * 4, 0, .88)[..., None]
+        moss = scan("concrete_moss") * np.array([.92, .80, 1.1]) * (.75 + .5 * fbm(1024, 4, 20, 160, 1.)[..., None]) * (.55 + .45 * a.mean(2, keepdims=True) / a.mean())
         a = a * (1 - k) + moss * k
     if name == "litter":
         a = a * (1 + .25 * (fbm(1024, 3, 2, 12, 1.)[..., None] - .5))

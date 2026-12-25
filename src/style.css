@@ -115,3 +115,11 @@ button[aria-pressed=true]{background:var(--gold);color:#13303a;font-weight:700}
 @media (min-width: 1000px) { #menu .cta { position: fixed; right: 6vw; bottom: 48px; font-size: 24px; min-height: 72px; padding: 0 48px; box-shadow: 0 10px 30px rgba(4, 20, 28, .5); } }
 /* H: nothing but the view */
 .bare #ui > :not(#station, #say, .sheet) { opacity: 0; pointer-events: none; }
+
+/* running through your own eyes: after a few quiet seconds the panels step aside */
+#ui > * { transition: opacity .6s; }
+#mini { left: 0; right: 0; bottom: 14px; text-align: center; font-size: 17px; text-shadow: 0 1px 5px rgba(0, 0, 0, .75); opacity: 0; }
+.calm:not(.bare) #mini { opacity: .92; }
+.calm #ui > :not(#station, #say, #sight, #mini, #veil, .sheet) { opacity: 0; }
+.calm #ui > #dash { pointer-events: none; }
+#veil { inset: 0; background: #04161c; opacity: 0; transition: opacity .4s; display: grid; place-content: center; font-size: 26px; font-weight: 700; z-index: 5; }

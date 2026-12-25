@@ -78,8 +78,10 @@ def people():
             t.extractall(home, filter="data")
 
 
-PLANTS = ["fern_02", "shrub_01", "shrub_02", "weed_plant_02", "grass_medium_01", "pachira_aquatica_01", "tree_small_02", "island_tree_02"]
-SCANS = ["asphalt_04", "forest_leaves_03", "forrest_ground_01", "forest_ground_04", "tree_bark_03", "concrete_layers_02", "concrete_moss"]
+PLANTS = ["fern_02", "shrub_01", "shrub_02", "weed_plant_02", "grass_medium_01", "pachira_aquatica_01", "tree_small_02", "island_tree_02",
+          "jacaranda_tree", "anthurium_botany_01"]
+SCANS = ["asphalt_04", "forest_leaves_03", "forrest_ground_01", "forest_ground_04", "tree_bark_03", "concrete_moss",
+         "worn_mossy_plasterwall", "rock_wall_13", "stone_wall_05"]
 
 
 def haven():

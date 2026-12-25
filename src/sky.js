@@ -87,7 +87,7 @@ export class Sky {
     this.envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 24, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, uniforms: this.u,
       vertexShader: 'varying vec3 r; void main(){ r=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: `varying vec3 r; uniform vec3 uSunDir; uniform float uTime; ${GLSL.noise} ${SKY} void main(){ vec3 d=normalize(r); vec3 c=skyColour(d,false); c=mix(vec3(dot(c,vec3(.3,.5,.2))),c,.55); if(d.y<0.) c=mix(horizon*.5,vec3(.10,.13,.07),smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(min(c,vec3(3.)),1.); }`,
+      fragmentShader: `varying vec3 r; uniform vec3 uSunDir; uniform float uTime; ${GLSL.noise} ${SKY} void main(){ vec3 d=normalize(r); vec3 c=skyColour(d,false); c=mix(vec3(dot(c,vec3(.3,.5,.2)))*vec3(1.03,1.,.95),c,.28); if(d.y<0.) c=mix(horizon*.5,vec3(.10,.13,.07),smoothstep(0.,-.25,d.y)); gl_FragColor=vec4(min(c,vec3(3.)),1.); }`,
     })));
   }
   /** hours = clock time, mist 0..1, returns true when the light moved enough to refresh maps */
@@ -103,9 +103,9 @@ export class Sky {
     this.light.color.setRGB(...l);
     this.light.intensity = si * dim;
     U.uSunCol.value.setRGB(l[0] * si, l[1] * si, l[2] * si);
-    const grey = (z[0] + z[1] + z[2]) / 3;
-    this.hemi.color.setRGB(lerp(grey, z[0], 0.4) + h[0] * 0.5, lerp(grey, z[1], 0.4) + h[1] * 0.5, lerp(grey, z[2], 0.4) + h[2] * 0.5);
-    this.hemi.groundColor.setRGB(0.10, 0.10, 0.06);
+    const grey = (z[0] + z[1] + z[2]) / 3, pale = (h[0] + h[1] + h[2]) / 3; // cloud and haze whiten the light that reaches the shade
+    this.hemi.color.setRGB(lerp(grey, z[0], 0.25) + lerp(pale, h[0], 0.5) * 0.6, lerp(grey, z[1], 0.25) + lerp(pale, h[1], 0.5) * 0.6, lerp(grey, z[2], 0.25) + lerp(pale, h[2], 0.5) * 0.56);
+    this.hemi.groundColor.setRGB(0.17, 0.165, 0.10);
     this.hemi.intensity = am * 1.25;
     this.elev = deg;
     const moved = !this.envSun || this.envSun.angleTo(U.uSunDir.value) > 0.035;
@@ -115,7 +115,7 @@ export class Sky {
       this.scene.environment = rt.texture;
       this.envRT?.dispose();
       this.envRT = rt;
-      this.scene.environmentIntensity = 0.7;
+      this.scene.environmentIntensity = 1.0;
     }
     return moved;
   }

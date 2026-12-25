@@ -1,6 +1,7 @@
 // Ground heights: the 10 m elevation grid with the road bench, cut walls and fill cut into it.
 import { clamp, lerp, smooth } from './util.js';
 import { HALF } from './course.js';
+import { TOP, zone } from './roadside.js';
 
 const W = 1200, H = 1500, X0 = -6000, Z0 = -5500, CELL = 10;
 export const SHOULDER = HALF + 0.75; // asphalt plus gutter
@@ -63,6 +64,7 @@ export class Land {
     const raw = [new Float32Array(r.n), new Float32Array(r.n)];
     r.wall = [new Float32Array(r.n), new Float32Array(r.n)];
     r.drop = [new Float32Array(r.n), new Float32Array(r.n)];
+    r.clear = [new Uint8Array(r.n), new Uint8Array(r.n)]; // nothing may stand here
     const near = (i, runs, pad) => runs.some(([a, b]) => i >= a - pad && i <= b + pad);
     for (let s = 0; s < 2; s++) {
       const q = s ? 1 : -1;
@@ -74,8 +76,8 @@ export class Land {
       for (let i = 0; i < r.n; i++) {
         let m = 0, c = 0;
         for (let k = -4; k <= 4; k++) if (i + k >= 0 && i + k < r.n) { m += raw[s][i + k]; c++; }
-        let w = clamp((m / c - 1.3) * 0.75, 0, 4.2);
-        if (w < 0.9) w = 0;
+        let w = clamp((m / c - 1.1) * 0.75, 0, TOP[zone(r.id, i * r.step).face[s]]);
+        if (w < 0.7) w = 0;
         if (near(i, r.bridges, 2)) w = 0;
         r.wall[s][i] = w;
       }
@@ -94,7 +96,7 @@ export class Land {
     for (let s = s0; s <= s1; s += 6) {
       const p = this.course.pose(s, lane), { road, u, dir } = p.loc, side = lane * dir > 0 ? 1 : 0, i = Math.round(u / road.step);
       this.pads.push({ x: p.x, z: p.z, r: 6.5, y: p.y - 0.12 });
-      for (let k = Math.max(0, i - 3); k <= Math.min(road.n - 1, i + 3); k++) { road.wall[side][k] = 0; road.drop[side][k] = 0; }
+      for (let k = Math.max(0, i - 3); k <= Math.min(road.n - 1, i + 3); k++) { road.wall[side][k] = 0; road.drop[side][k] = 0; road.clear[side][k] = 1; }
     }
   }
 
@@ -137,7 +139,7 @@ export class Land {
     let near = 99, cut = 99, keep = 1, sum = 0, tot = 0;
     for (const o of list) {
       if (o.tunnel) continue;
-      if (o.d < near) near = o.d;
+      if (o.d < near) { near = o.d; if (info) { info.road = o.r; info.i = o.i; info.side = o.side; } }
       if (!o.bridge && o.d < cut) cut = o.d;
       if (o.bridge) { if (o.d < SHOULDER + 3) b = Math.min(b, o.y - 1.6); continue; }
       let target, t;

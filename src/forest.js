@@ -2,11 +2,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MAP, U, bytes, tex, wire } from './core.js';
-import { noise2 } from './land.js';
+import { SHOULDER, noise2 } from './land.js';
+import { zone } from './roadside.js';
 import { clamp, rng } from './util.js';
 
 const SPECIES = ['camphor', 'fig', 'laurel', 'young', 'bamboo', 'betel', 'cedar', 'cypress'];
-const LOW = ['bush', 'fern', 'silver', 'crofton', 'weed', 'grass'];
+const LOW = ['bush', 'fern', 'silver', 'crofton', 'weed', 'grass', 'thicket', 'fronds', 'taro', 'drape'];
+const CAP = { grass: 2600, thicket: 900, fronds: 1100, taro: 260, drape: 220 };
 const VIEWS = 8, TILE = 128;
 
 export async function loadTrees() {
@@ -43,7 +45,7 @@ export class Forest {
     this.leaf = wire(new THREE.MeshStandardMaterial({ map: leafTex, normalMap: leafN, alphaTest: 0.42, alphaToCoverage: opt.msaa > 0, side: THREE.DoubleSide, vertexColors: true, roughness: 0.62, envMapIntensity: 0.5 }), (s) => {
       sway(s);
       s.fragmentShader = s.fragmentShader
-        .replace('#include <color_fragment>', `float expo=vColor.r; diffuseColor.rgb*=mix(.26,1.,expo)*mix(vec3(.95),vec3(1.02,1.08,.86),smoothstep(-.02,.03,diffuseColor.g-diffuseColor.r));
+        .replace('#include <color_fragment>', `float expo=vColor.r; diffuseColor.rgb*=mix(.26,1.,expo)*mix(vec3(.95),vec3(.98,1.,.82),smoothstep(-.02,.03,diffuseColor.g-diffuseColor.r));
           { vec3 fn=normalize(cross(dFdx(vWP),dFdy(vWP))); diffuseColor.a*=mix(1.,smoothstep(.06,.34,abs(dot(fn,normalize(vWP-uCam)))),step(.5,vColor.g)); } // sprays seen edge-on would show as streaks`)
         .replace('#include <alphatest_fragment>', '{ float cut=.42-.12*smoothstep(8.,60.,distance(vWP,uCam)); diffuseColor.a=clamp((diffuseColor.a-cut)/max(fwidth(diffuseColor.a),.0001)+.5,0.,1.); if(diffuseColor.a<.04) discard; }')
         .replace('#include <normal_fragment_begin>', 'float faceDirection=1.; vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;')
@@ -55,7 +57,7 @@ export class Forest {
         .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.directSpecular*=.10; reflectedLight.indirectSpecular*=.25;') // no white glare at grazing angles
         .replace('#include <opaque_fragment>', `
           { // light passing through thin leaves
-            float back=pow(max(dot(normalize(vWP-uCam),uSunDir),0.),3.)*.24+.04;
+            float back=pow(max(dot(normalize(vWP-uCam),uSunDir),0.),3.)*.18+.03;
             outgoingLight+=diffuseColor.rgb*vec3(1.05,1.15,.45)*back*expo*directTint*hillLight(vWP);
           }
           #include <opaque_fragment>`)
@@ -67,7 +69,7 @@ export class Forest {
 
     this.inst = {};
     for (const n of [...SPECIES, ...LOW]) {
-      const cap = n === 'grass' ? 2600 : LOW.includes(n) ? 1500 : 420, parts = [];
+      const cap = CAP[n] ?? (LOW.includes(n) ? 1500 : 420), parts = [];
       for (const [k, g] of Object.entries(geos[n])) {
         const m = new THREE.InstancedMesh(g, k === 'leaf' ? this.leaf : this.bark, cap);
         m.count = 0; m.castShadow = !LOW.includes(n) || (opt.near > 80 && n !== 'grass' && n !== 'weed'); m.receiveShadow = true; m.frustumCulled = false;
@@ -103,7 +105,7 @@ export class Forest {
       const mats = [0, 1].map((mode) => ['leaf', 'bark'].map((k) => new THREE.ShaderMaterial({
         side: THREE.DoubleSide, uniforms: { t: { value: k === 'leaf' ? leafTex : barkTex } },
         vertexShader: 'attribute vec4 color; varying vec2 u; varying vec3 n; varying float e; void main(){ u=uv; n=normal; e=color.r; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-        fragmentShader: `uniform sampler2D t; varying vec2 u; varying vec3 n; varying float e; void main(){ vec4 c=texture2D(t,u); ${k === 'leaf' ? 'if(c.a<.4) discard; c.rgb*=mix(.26,1.,e)*mix(vec3(.95),vec3(1.02,1.08,.86),smoothstep(-.02,.03,c.g-c.r));' : ''}
+        fragmentShader: `uniform sampler2D t; varying vec2 u; varying vec3 n; varying float e; void main(){ vec4 c=texture2D(t,u); ${k === 'leaf' ? 'if(c.a<.4) discard; c.rgb*=mix(.26,1.,e)*mix(vec3(.95),vec3(.98,1.,.82),smoothstep(-.02,.03,c.g-c.r));' : ''}
           gl_FragColor=vec4(${mode ? 'normalize(n)*.5+.5' : 'pow(c.rgb,vec3(1./2.2))'},1.); }`,
       })));
       for (const mode of [0, 1]) {
@@ -177,8 +179,9 @@ export class Forest {
           vec3 on=mix(texture2D(atN,aUv).xyz,texture2D(atN,aUv2).xyz,mx)*2.-1.; float cr=cos(vRot),sr=sin(vRot);
           on=normalize(vec3(on.x*cr+on.z*sr,on.y+.15,-on.x*sr+on.z*cr));
           vec3 normal=normalize((viewMatrix*vec4(on,0.)).xyz); vec3 nonPerturbedNormal=normal;`)
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.directSpecular*=.06; reflectedLight.indirectSpecular*=.2;')
         .replace('#include <opaque_fragment>', `
-          { float back=pow(max(dot(normalize(vWP-uCam),uSunDir),0.),3.)*.28+.04;
+          { float back=pow(max(dot(normalize(vWP-uCam),uSunDir),0.),3.)*.16+.02;
             outgoingLight+=diffuseColor.rgb*vec3(1.05,1.15,.45)*back*directTint*hillLight(vWP)*.8; }
           #include <opaque_fragment>`);
     }, 'card');
@@ -194,8 +197,9 @@ export class Forest {
       if (a > cov * 0.92 + 0.02) continue;
       if (land.water(x, z)) continue;
       const y = land.height(x, z, info);
-      if (info.d < 8.4) continue;
+      if (info.d < 6.9) continue;
       const edge = info.d < 20;
+      if (info.d < 45 && info.road) { const w = zone(info.road.id, info.i * info.road.step); if (info.d < w.open[info.side]) continue; }
       if (this.blocked?.(x, z)) continue;
       // stands of bamboo and betel palm sit in patches, conifers higher up
       const stand = noise2(x * 0.011 + 40, z * 0.011), palm = noise2(x * 0.014 - 90, z * 0.014 + 7);
@@ -203,8 +207,8 @@ export class Forest {
       if (stand > 0.70) sp = 4;
       else if (palm > 0.79 && y < 760) sp = 5;
       else if (y > 800 && noise2(x * 0.008, z * 0.008 + 50) > 0.68) sp = 6;
-      else sp = edge ? [1, 3, 3, 0, 1, 3][Math.floor(b * 6)] : [0, 2, 0, 1, 2, 3][Math.floor(b * 6)];
-      list.push({ x, y: y - 0.15, z, sp, s: 0.72 + 0.5 * c * (edge ? 0.8 : 1), rot: d * 6.283, tone: b * 0.5 + c * 0.5, seed: a });
+      else sp = edge ? [0, 2, 0, 3, 2, 1][Math.floor(b * 6)] : [0, 2, 0, 1, 2, 0][Math.floor(b * 6)];
+      list.push({ x, y: y - 0.15, z, sp, s: (0.72 + 0.5 * c * (edge ? 0.8 : 1)) * (info.d < 9 && sp !== 4 ? 0.8 : 1), rot: d * 6.283, tone: b * 0.5 + c * 0.5, seed: a });
     }
     for (const t of this.extra?.(tx, tz, TILE) ?? []) list.push(t);
     for (let i = list.length - 1; i > 0; i--) { const k = Math.floor(r() * (i + 1)); [list[i], list[k]] = [list[k], list[i]]; }
@@ -286,13 +290,34 @@ export class Forest {
         const r = rng(key), x = (i + r()) * st, z = (j + r()) * st, a = r(), b = r(), c = r();
         e = null;
         const y = this.land.height(x, z, info), d = info.d;
-        if (d > 5.7 && d < 42 && !this.land.water(x, z) && !this.blocked?.(x, z) && this.land.coverAt(x, z, 2) < 0.7) {
-          const tall = noise2(x * 0.02 + 11, z * 0.02 - 5), chance = d < 16 ? 0.62 : 0.34;
-          if (a < chance) e = [tall > 0.60 && b < 0.72 ? 'silver' : b < 0.38 ? 'bush' : b < 0.62 ? 'fern' : b < 0.86 ? 'crofton' : 'weed', x, y, z, (tall > 0.6 ? 0.75 : 0.62) + 0.6 * c * (d < 7.5 ? 0.45 : 1), b * 40];
+        if (d > 5.5 && d < 46 && !this.land.water(x, z) && !this.blocked?.(x, z) && this.land.coverAt(x, z, 2) < 0.7) {
+          const w = info.road && zone(info.road.id, info.i * info.road.step), open = w && d < w.open[info.side], tall = noise2(x * 0.02 + 11, z * 0.02 - 5), wet = noise2(x * 0.035 - 31, z * 0.035 + 8);
+          if (open) { // mown banks and lake views: low growth only
+            if (a < 0.16 && d > 7) e = [b < 0.5 ? 'crofton' : 'fern', x, y, z, 0.4 + 0.4 * c, b * 40];
+          } else if (a < (d < 14 ? 0.86 : 0.42)) {
+            const near = d < 7.2 ? 0.55 : d < 9 ? 0.8 : 1;
+            const kind = tall > 0.66 && b < 0.6 ? 'silver' : wet > 0.64 && b < 0.34 ? 'taro' : b < 0.40 ? 'thicket' : b < 0.74 ? 'fronds' : b < 0.84 ? 'bush' : b < 0.93 ? 'crofton' : 'weed';
+            if (kind === 'thicket' && d < 6.4) e = ['fronds', x, y, z, 0.6 + 0.3 * c, b * 40];
+            else e = [kind, x, y - (kind === 'thicket' ? 0.1 : 0), z, (kind === 'silver' ? 0.8 : 0.7) * (0.8 + 0.6 * c) * near, b * 40];
+          }
         }
         this.lowCache.set(key, e);
       }
       if (e && Math.hypot(e[1] - cx, e[3] - cz) < R) put(...e);
+    }
+    // creepers over the lip of each wall, and the clipped hedge by the lake
+    for (const road of this.land.roads) for (let i = 0; i < road.n - 1; i++) {
+      if (Math.abs(road.x[i] - cx) > R + 14 || Math.abs(road.z[i] - cz) > R + 14) continue;
+      const w = zone(road.id, i * road.step);
+      for (const side of [0, 1]) {
+        const h = road.wall[side][i], q = side ? 1 : -1, at = (o) => [road.x[i] - road.dz[i] * q * o, road.z[i] + road.dx[i] * q * o];
+        const r = rng(i * 7 + side + road.n * 31);
+        if (h > 0.7 && (w.face[side] === 'stain' ? 0.35 : 0.72) > r()) {
+          const [x, z] = at(SHOULDER + 0.17 * h);
+          put('drape', x, road.y[i] - 0.05 + h, z, 0.85 + 0.35 * r(), drapeTurn(road, i, q), clamp(h / 1.6, 0.6, 1.25));
+        }
+        if (w.guard[side] === 'hedge') for (let k = 0; k < 6; k++) { const [x, z] = at(5.35 + 0.35 * r()); put('bush', x + road.dx[i] * k * 0.68, road.y[i] - 0.1, z + road.dz[i] * k * 0.68, 0.62 + 0.1 * r(), r() * 6.28, 1.1); }
+      }
     }
     // grass along the edge of the tarmac, thick enough to hide the seam
     const G = Math.min(R, 26), gs = 0.5, gi = Math.floor((cx - G) / gs), gj = Math.floor((cz - G) / gs), gn = Math.ceil((2 * G) / gs);
@@ -313,3 +338,5 @@ export class Forest {
     for (const [k, parts] of Object.entries(this.inst)) for (const p of parts) { p.count = count[k]; p.instanceMatrix.needsUpdate = true; }
   }
 }
+/** The drape is modelled facing +z in game axes; turn it to look from the wall across the road. */
+function drapeTurn(road, i, q) { return Math.atan2(road.dz[i] * q, -road.dx[i] * q); }
