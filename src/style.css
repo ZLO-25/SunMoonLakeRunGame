@@ -159,3 +159,4 @@ button[aria-pressed=true]{background:var(--gold);color:#13303a;font-weight:700}
 .calm #ui > #corner { opacity: .62; }
 .calm #ui > #dash { pointer-events: none; }
 #veil { inset: 0; background: #04161c; opacity: 0; transition: opacity .4s; display: grid; place-content: center; font-size: 26px; font-weight: 700; z-index: 5; }
+@media (min-width: 1700px) and (min-height: 900px) { .sheet .in { width: min(860px, 100%); } }

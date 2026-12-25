@@ -410,9 +410,9 @@ function inside(p, x, n) {
 }
 /** A 125 cc scooter, nose towards -z. */
 function scooter() {
-  const side = (pts, w) => new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z, y))), { depth: w - 0.06, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2 }).translate(0, 0, -w / 2 + 0.03).rotateY(-Math.PI / 2);
+  const side = (pts, w) => new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z, y))), { depth: w - 0.06, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 1 }).translate(0, 0, -w / 2 + 0.03).rotateY(-Math.PI / 2);
   const bar = (x0, y0, z0, x1, y1, z1, rad) => { const a = new THREE.Vector3(x0, y0, z0), b = new THREE.Vector3(x1, y1, z1), g = new THREE.CylinderGeometry(rad, rad, a.distanceTo(b), 7); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize())); return g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); };
-  const wheel = (z) => [new THREE.TorusGeometry(0.2, 0.055, 8, 18).rotateY(Math.PI / 2).translate(0, 0.25, z), new THREE.CylinderGeometry(0.13, 0.13, 0.05, 12).rotateZ(Math.PI / 2).translate(0, 0.25, z)];
+  const wheel = (z) => [new THREE.TorusGeometry(0.2, 0.055, 6, 14).rotateY(Math.PI / 2).translate(0, 0.25, z), new THREE.CylinderGeometry(0.13, 0.13, 0.05, 12).rotateZ(Math.PI / 2).translate(0, 0.25, z)];
   const flat = (list) => mergeGeometries(list.map((g) => { const n = g.index ? g.toNonIndexed() : g; n.deleteAttribute('uv'); return n; }));
   return {
     paint: flat([side([[0.02, 0.34], [0.5, 0.36], [0.92, 0.62], [0.9, 0.74], [0.2, 0.72], [0.05, 0.6]], 0.3), side([[-0.62, 0.42], [-0.44, 0.34], [-0.36, 0.6], [-0.40, 0.98], [-0.52, 1.0], [-0.60, 0.7]], 0.34), side([[-0.88, 0.46], [-0.48, 0.42], [-0.52, 0.52], [-0.84, 0.54]], 0.14), side([[-0.4, 0.27], [0.1, 0.27], [0.1, 0.35], [-0.42, 0.35]], 0.28)]),
