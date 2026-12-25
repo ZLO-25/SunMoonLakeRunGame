@@ -126,7 +126,7 @@ export class Props {
   #cones() {
     const spots = [], lamps = [], mirrors = [];
     const c = this.course, a = c.spans[1].s0, b = c.spans[2].s0;
-    for (let s = a + 30; s < b - 20; s += 14) spots.push([s, 0]); // two-way stretch is split down the middle
+    for (let s = a + 30; s < b - 20; s += 14) spots.push([s, -3.3]); // two-way stretch is split down the middle
     for (const st of STATIONS) for (let i = -4; i <= 4; i++) spots.push([st.km * 1000 + i * 3, 3.9]);
     for (let s = 60; s < 120; s += 5) spots.push([s, -4.6], [s, 4.6]);
     for (let s = 200; s < c.total; s += 46) {

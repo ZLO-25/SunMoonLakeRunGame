@@ -310,9 +310,9 @@ export class Forest {
       if (Math.abs(road.x[i] - cx) > R + 14 || Math.abs(road.z[i] - cz) > R + 14) continue;
       const w = zone(road.id, i * road.step);
       for (const side of [0, 1]) {
-        const h = road.wall[side][i], q = side ? 1 : -1, at = (o) => [road.x[i] - road.dz[i] * q * o, road.z[i] + road.dx[i] * q * o];
+        const h = road.wall[side][i], q = side ? 1 : -1, at = (o) => [road.x[i] - road.dz[i] * q * (o + road.wide[i]), road.z[i] + road.dx[i] * q * (o + road.wide[i])];
         const r = rng(i * 7 + side + road.n * 31);
-        if (h > 0.7 && (w.face[side] === 'stain' ? 0.35 : 0.72) > r()) {
+        if (h > 0.7 && !road.inTunnel(i * road.step, 6) && (w.face[side] === 'stain' ? 0.35 : 0.72) > r()) {
           const [x, z] = at(SHOULDER + 0.17 * h);
           put('drape', x, road.y[i] - 0.05 + h, z, 0.85 + 0.35 * r(), drapeTurn(road, i, q), clamp(h / 1.6, 0.6, 1.25));
         }

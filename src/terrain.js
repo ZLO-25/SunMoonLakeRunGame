@@ -10,7 +10,7 @@ export function groundMaterial(data, ribbon) {
   const t = groundMaterial.shared ??= {
     colour: { value: data.colour }, cover: { value: data.coverTex }, litter: { value: tex('litter.jpg') }, grass: { value: tex('grass.jpg') },
     litterN: { value: tex('litter_n.jpg', { srgb: false }) }, grassN: { value: tex('grass_n.jpg', { srgb: false }) }, cut: { value: tex('cut.jpg') }, lakeY: { value: data.lake }, ribbonFar: { value: 380 },
-    portals: { value: data.portals.map((p) => new THREE.Vector4(p.x, p.z, p.dx, p.dz)) }, portalY: { value: data.portals.map((p) => p.y) },
+    portals: { value: data.portals.map((p) => new THREE.Vector4(p.x, p.z, p.dx, p.dz)) }, portalY: { value: data.portals.map((p) => new THREE.Vector2(p.y, p.w)) },
   };
   return wire(m, (s) => {
     Object.assign(s.uniforms, { tColour: t.colour, tCover: t.cover, tLitter: t.litter, tGrass: t.grass, tRock: t.cut, tLitterN: t.litterN, tGrassN: t.grassN, lakeY: t.lakeY, ribbonFar: t.ribbonFar, portals: t.portals, portalY: t.portalY });
@@ -20,13 +20,13 @@ export function groundMaterial(data, ribbon) {
       .replace('#include <common>', `#include <common>
         varying float vRd; varying vec3 vNw;
         uniform sampler2D tColour,tCover,tLitter,tGrass,tRock,tLitterN,tGrassN; uniform float lakeY,ribbonFar;
-        uniform vec4 portals[${data.portals.length}]; uniform float portalY[${data.portals.length}];`)
+        uniform vec4 portals[${data.portals.length}]; uniform vec2 portalY[${data.portals.length}];`)
       .replace('#include <map_fragment>', /* glsl */ `
         float dist=distance(vWP,uCam);
         ${ribbon ? 'if(vRd<0.) discard;' : `if(vRd<${(RIBBON - 1.2).toFixed(1)} && dist<ribbonFar) discard;`}
         for(int i=0;i<${data.portals.length};i++){ // open the hillside at tunnel mouths
           vec2 q=vWP.xz-portals[i].xy; float al=dot(q,portals[i].zw), ac=abs(q.x*portals[i].w-q.y*portals[i].z);
-          if(al>-5.&&al<30.&&ac<5.3&&vWP.y<portalY[i]+6.) discard; }
+          if(al>-5.&&al<30.&&ac<portalY[i].y&&vWP.y<portalY[i].x+6.) discard; }
         vec2 muv=vec2((vWP.x-(${MAP.x0}.))/${MAP.w}.,(vWP.z-(${MAP.z0}.))/${MAP.h}.);
         vec3 sat=texture2D(tColour,muv).rgb;
         vec4 cov=texture2D(tCover,muv);

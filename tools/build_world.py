@@ -165,7 +165,11 @@ def main():
     ok = np.isfinite(d)
     i[~ok] = 0
     here = map_coordinates(dem, grid_rc(*pts.T), order=1)
-    res = gaussian_filter1d(np.where(keep, hh - here, 0), 6)
+    res = np.where(keep, hh - here, 0)
+    hole = np.concatenate([r["t"] for r in (ring, spur, home)])  # the hill over a tunnel moves with its two mouths
+    res[hole] = np.interp(np.flatnonzero(hole), np.flatnonzero(~hole), res[~hole])
+    keep |= hole
+    res = gaussian_filter1d(res, 6)
     delta = (np.where(ok, np.exp(-(np.minimum(d, 999) / 45) ** 2), 0) * res[i] * keep[i]).reshape(H, W)
     base += gaussian_filter(delta, 1.0)
 

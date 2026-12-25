@@ -538,9 +538,9 @@ def build(job):
     skull = v[:13380][(mh.base()["W"] @ BM)[:13380, BONES.index("Head")] > .8]
     mid = (skull[:, 2].min() + skull[skull[:, 1] > eye_y + .45][:, 2].max()) / 2
     rec = dict(female=g < .5, tall=tall, bib=round(float((J(v, "Spine2")[1] - (.55 if g < .5 else .35)) * DM), 4), cap=[round(float((eye_y + .36 - (mid + .9) * .16) * DM), 4), .16], lods=[])
-    for lod, budget in enumerate(({SKIN: 7500, TOP: 1500, BOTTOM: 900, TIGHTS: 700, SHOE: 1400, HAIR: 2600, CAP: 420, LENS: 90, EYE: 170, BROW: 90},
-                                  {SKIN: 1300, TOP: 420, BOTTOM: 260, TIGHTS: 220, SHOE: 320, HAIR: 700, CAP: 150, LENS: 40},
-                                  {SKIN: 260, TOP: 110, BOTTOM: 80, TIGHTS: 50, SHOE: 70, HAIR: 90, CAP: 40})):
+    for lod, budget in enumerate(({SKIN: 7500, TOP: 2600, BOTTOM: 1300, TIGHTS: 700, SHOE: 1400, HAIR: 2600, CAP: 420, LENS: 90, EYE: 170, BROW: 90},
+                                  {SKIN: 2600, TOP: 1200, BOTTOM: 600, TIGHTS: 460, SHOE: 1000, HAIR: 1300, CAP: 420, LENS: 60},
+                                  {SKIN: 420, TOP: 200, BOTTOM: 130, TIGHTS: 80, SHOE: 150, HAIR: 150, CAP: 70})):
         V, N, U, B, WW, Z, F, n = [], [], [], [], [], [], [], 0
         for zone in range(10):
             same = [p for p in parts if p.zone == zone]

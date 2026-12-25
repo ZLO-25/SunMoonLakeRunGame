@@ -21,8 +21,8 @@ import { Lake } from './water.js';
 
 export const LEVEL = {
   low: { px: 0.8, mirror: 0, reach: 420, near: 46, card: 256, low: 18, shadow: 1024, msaa: 0, crowd: [2, 16, 60], bloom: false },
-  mid: { px: 1, mirror: 512, reach: 800, near: 60, card: 384, low: 28, shadow: 2048, msaa: 4, crowd: [6, 40, 110], bloom: true },
-  high: { px: 1.5, mirror: 1024, reach: 1150, near: 84, card: 512, low: 40, shadow: 4096, msaa: 4, crowd: [12, 60, 170], bloom: true },
+  mid: { px: 1, mirror: 512, reach: 800, near: 60, card: 384, low: 28, shadow: 2048, msaa: 4, crowd: [14, 50, 120], bloom: true },
+  high: { px: 1.5, mirror: 1024, reach: 1150, near: 84, card: 512, low: 40, shadow: 4096, msaa: 4, crowd: [40, 90, 190], bloom: true },
 };
 
 export async function loadData(progress) {
@@ -67,7 +67,7 @@ export class World {
     this.camera.layers.enable(1);
     this.course = new Course(data.route);
     // tunnel mouths, pointing into the hill
-    data.portals = Object.values(this.course.roads).flatMap((road) => road.tunnels.flatMap(([a, b]) => [[a, 1], [b, -1]].map(([i, d]) => ({ x: road.x[i], y: road.y[i], z: road.z[i], dx: road.dx[i] * d, dz: road.dz[i] * d }))));
+    data.portals = Object.values(this.course.roads).flatMap((road) => road.tunnels.flatMap(([a, b]) => [[a, 1], [b, -1]].map(([i, d]) => ({ x: road.x[i], y: road.y[i], z: road.z[i], dx: road.dx[i] * d, dz: road.dz[i] * d, w: 5.3 + road.wide[i] }))));
     this.land = new Land(data.heights, data.coverBytes, this.course, data.lake);
     for (const st of STATIONS) if (!st.back) this.land.layby(st.km * 1000 - 8, st.km * 1000 + 20, 8);
     this.land.layby(8, 46, 8);
