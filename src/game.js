@@ -344,7 +344,8 @@ export class Game {
     }
     w.ring.visible = this.mode === 'race' && !this.first;
     w.ring.position.set(this.pos.x, this.pos.y + 0.09, this.pos.z);
-    w.crowd.draw(crowd);
+    w.camera.updateMatrixWorld();
+    w.crowd.draw(crowd, w.camera);
     w.places.update(t + 3000, true);
     w.props.update(t);
     w.render(this.cheat.on && this.cheat.hour != null ? this.cheat.hour : this.race.start + t / 3600, this.pos, this.real);

@@ -23,7 +23,7 @@ import { Lake } from './water.js';
 export const LEVEL = {
   low: { px: 0.8, mirror: 0, reach: 420, near: 46, card: 256, low: 18, shadow: 1024, msaa: 0, crowd: [2, 16, 60], bloom: false },
   mid: { px: 1, mirror: 512, reach: 800, near: 60, card: 384, low: 28, shadow: 2048, msaa: 4, crowd: [14, 50, 120], bloom: true },
-  high: { px: 1.5, mirror: 1024, reach: 1150, near: 84, card: 512, low: 40, shadow: 4096, msaa: 4, crowd: [40, 90, 190], bloom: true },
+  high: { px: 1.5, mirror: 1024, reach: 1150, near: 84, card: 512, low: 40, shadow: 4096, msaa: 4, crowd: [16, 56, 180], bloom: true },
 };
 
 export async function loadData(progress) {
@@ -121,7 +121,8 @@ export class World {
     this.resize();
   }
   resize() {
-    const w = innerWidth, h = innerHeight, px = Math.min(devicePixelRatio * this.q.px, 2) * (this.scale ?? 1);
+    const w = innerWidth, h = innerHeight, px = Math.min(devicePixelRatio * this.q.px, 2, Math.sqrt(4.4e6 / (w * h))) * // a big window needs no extra pixels on top of its own
+      (this.scale ?? 1);
     this.renderer.setPixelRatio(px);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;

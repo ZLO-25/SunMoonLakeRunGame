@@ -539,7 +539,7 @@ def build(job):
     mid = (skull[:, 2].min() + skull[skull[:, 1] > eye_y + .45][:, 2].max()) / 2
     rec = dict(female=g < .5, tall=tall, bib=round(float((J(v, "Spine2")[1] - (.55 if g < .5 else .35)) * DM), 4), cap=[round(float((eye_y + .36 - (mid + .9) * .16) * DM), 4), .16], lods=[])
     for lod, budget in enumerate(({SKIN: 7500, TOP: 2600, BOTTOM: 1300, TIGHTS: 700, SHOE: 1400, HAIR: 2600, CAP: 420, LENS: 90, EYE: 170, BROW: 90},
-                                  {SKIN: 2600, TOP: 1200, BOTTOM: 600, TIGHTS: 460, SHOE: 1000, HAIR: 1300, CAP: 420, LENS: 60},
+                                  {SKIN: 1700, TOP: 900, BOTTOM: 480, TIGHTS: 360, SHOE: 800, HAIR: 800, CAP: 300, LENS: 40},
                                   {SKIN: 420, TOP: 200, BOTTOM: 130, TIGHTS: 80, SHOE: 150, HAIR: 150, CAP: 70})):
         V, N, U, B, WW, Z, F, n = [], [], [], [], [], [], [], 0
         for zone in range(10):
