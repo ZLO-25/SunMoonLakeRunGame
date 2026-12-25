@@ -74,6 +74,18 @@ export class Course {
   }
   get loop() { return this.race === 'loop'; }
   get total() { return this.loop ? this.total29 : this.full; }
+  /** Height, slope and climbing of the chosen race, every 20 m: what the chart draws. */
+  get relief() {
+    const key = this.loop ? 'relief29' : 'relief42';
+    if (this[key]) return this[key];
+    const n = Math.floor(this.total / 20) + 1, y = new Float32Array(n), up = new Float32Array(n);
+    for (let i = 0; i < n; i++) { y[i] = this.pose(i * 20).y; if (i) up[i] = up[i - 1] + Math.max(0, y[i] - y[i - 1]); }
+    let hi = 0, lo = 0;
+    y.forEach((v, i) => { if (v > y[hi]) hi = i; if (v < y[lo]) lo = i; });
+    return (this[key] = { step: 20, n, y, up, hi, lo, gain: up[n - 1] });
+  }
+  /** Average slope between two distances. */
+  slope(a, b) { a = Math.max(0, a); b = Math.min(this.total, b); return b > a ? (this.pose(b).y - this.pose(a).y) / (b - a) : 0; }
   get eq() { return this.loop ? this.eq29 : this.eq42; }
   locate(s) { return this.loop ? this.locate29(s) : this.locate42(s); }
   locate42(s) {

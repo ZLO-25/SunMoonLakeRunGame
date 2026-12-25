@@ -19,7 +19,9 @@ button[aria-pressed=true]{background:var(--gold);color:#13303a;font-weight:700}
 #cut{grid-column:1/-1;font-size:14px}
 #cut.late{color:var(--warn);font-weight:700}
 /* top right: speed and tools */
-#tools{top:14px;right:14px;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+#corner{top:14px;right:14px;display:flex;gap:6px}
+#corner button{padding:0 14px;font-size:15px;font-weight:700}
+#tools{top:66px;right:14px;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
 .row{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 #tools button{padding:0 12px;font-size:15px}
 /* place card */
@@ -44,9 +46,16 @@ button[aria-pressed=true]{background:var(--gold);color:#13303a;font-weight:700}
 #effort input{width:min(340px,40vw);height:44px;accent-color:var(--gold);pointer-events:auto}
 #stat{text-align:right;font-size:15px;line-height:1.45}
 #stat b{font-size:24px}
-#profile{grid-column:1/-1;height:62px;width:100%;display:block}
+/* the slope: the whole race, and the next two kilometres */
+#relief{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,24%);gap:2px 18px;align-items:end;pointer-events:auto}
+#relief .key{grid-column:1/-1;display:flex;justify-content:space-between;gap:16px;font-size:15px;font-weight:700}
+#relief .bands{display:flex;align-items:center;gap:2px;font-weight:500;font-size:13px}
+#relief .bands i{width:22px;height:9px;display:block}#relief .bands i:first-child{border-radius:5px 0 0 5px}#relief .bands i:last-of-type{border-radius:0 5px 5px 0}
+#relief .bands em{font-style:normal;margin-left:6px;opacity:.85}
+#profile,#ahead{height:138px;width:100%;display:block}
+#profile{cursor:crosshair}
 /* station */
-#station{z-index:1;right:14px;bottom:196px;width:min(330px,88vw);max-height:calc(100vh - 320px);overflow:auto;touch-action:pan-y;pointer-events:auto}
+#station{z-index:1;right:14px;bottom:300px;width:min(330px,88vw);max-height:calc(100vh - 470px);overflow:auto;touch-action:pan-y;pointer-events:auto}
 #station h2{margin:0;font-size:19px}
 #station p{margin:2px 0 8px;font-size:14px;opacity:.9}
 #station .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
@@ -68,7 +77,29 @@ button[aria-pressed=true]{background:var(--gold);color:#13303a;font-weight:700}
 .picks button[aria-pressed=true]{background:var(--gold)}
 .cta{background:var(--gold);color:#13303a;font-weight:800;font-size:20px;min-height:58px;padding:0 34px}
 .cta:hover{background:#ffd865}
-.keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 18px;font-size:15px;margin:16px 0 0}
+.go{display:flex;gap:12px;flex-wrap:wrap}
+.cta small{display:block;font-size:14px;font-weight:600}
+/* sheets over the race: help and the pause menu */
+#over{inset:0;z-index:6;display:grid;place-items:center;padding:20px;background:rgba(4,20,28,.55);pointer-events:auto;overflow:auto;touch-action:pan-y}
+#over .in{width:min(980px,100%);background:#0b2c39;border-radius:18px;padding:24px 28px 28px}
+#over h2{margin:0 0 6px;font-size:28px}
+#over p{margin:0 0 6px;max-width:46em}
+#over .cta{margin-top:18px}
+.stack{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.stack button:not(.cta){background:rgba(255,255,255,.14);min-height:58px;padding:0 22px;font-size:17px}
+.stack .cta{margin:0}
+#over:has(.stack) .in{width:auto}
+/* cheats, beside the running picture */
+#cheat{top:118px;left:14px;width:min(400px,calc(100vw - 28px));max-height:calc(100vh - 340px);min-height:260px;overflow:auto;pointer-events:auto;touch-action:pan-y;z-index:3;background:rgba(8,32,42,.95)}
+#cheat header{display:flex;gap:8px;align-items:center}#cheat h2{margin:0;font-size:22px;flex:1}
+#cheat h3{margin:12px 0 5px;font-size:14px;font-weight:700;opacity:.9}
+#cheat p{margin:0;font-size:14px}
+#cheat .picks{gap:6px}#cheat .picks button,#cheat header button{min-height:40px;padding:4px 11px;font-size:15px}
+#cheat header button{background:rgba(255,255,255,.13)}#cheat header button[aria-pressed=true]{background:var(--gold)}
+#cheat input{width:100%;height:38px;accent-color:var(--gold);pointer-events:auto}
+#ui:has(#cheat) #sight{visibility:hidden}
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px 26px;font-size:15px;margin:16px 0 0}
+.keys>div{display:grid;gap:5px;align-content:start}.keys strong{font-size:16px}
 .keys kbd{display:inline-block;min-width:26px;padding:0 6px;border-radius:5px;background:rgba(255,255,255,.18);font:inherit;font-size:14px;text-align:center;margin-right:4px}
 .credit{font-size:13px;opacity:.8;margin-top:16px}
 #load{inset:0;display:grid;place-content:center;text-align:center;background:var(--deep)}
@@ -81,45 +112,50 @@ button[aria-pressed=true]{background:var(--gold);color:#13303a;font-weight:700}
 #done td,#done th{padding:5px 8px;text-align:right;border-bottom:1px solid rgba(255,255,255,.16);font-weight:500}
 #done th:first-child,#done td:first-child{text-align:left}
 #done ul{margin:0 0 16px;padding-left:1.2em}
-#map{right:14px;bottom:200px;height:min(230px,calc(100vh - 330px));aspect-ratio:19/23;border-radius:14px;background:var(--glass)}
+#map{right:14px;bottom:306px;height:min(230px,calc(100vh - 480px));aspect-ratio:19/23;border-radius:14px;background:var(--glass)}
 #pads{display:none}
 @media (max-width:900px){
  #dash{grid-template-columns:minmax(170px,1fr) minmax(0,1.3fr) minmax(170px,1fr);gap:6px 14px}
- #profile{height:46px}
+ #profile,#ahead{height:96px}#relief{grid-template-columns:minmax(0,1fr) 220px}
+ #map{bottom:262px}#station{bottom:258px}
  .sheet{background:rgba(6,34,44,.86)}
 }
 @media (max-width:640px){
  #dash{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 12px}
  #pace{grid-column:1/-1;order:-1}#map{display:none}
  #time{right:14px}#time b{font-size:26px}
- #tools{top:88px;left:14px;flex-direction:row;flex-wrap:wrap;align-items:flex-start;justify-content:space-between}
+ #corner{top:88px;left:14px;right:auto}#corner button{padding:0 11px}#relief{grid-template-columns:minmax(0,1fr)}#profile,#relief .bands{display:none}
+ #cheat{top:140px;max-height:44vh}
+ #tools{top:138px;left:14px;flex-direction:row;flex-wrap:wrap;align-items:flex-start;justify-content:space-between}
  #tools button{padding:0 9px;font-size:14px}
- #sight{top:192px;max-width:none;right:14px}#ui:has(#station:not([hidden])) #sight{visibility:hidden}
+ #sight{top:242px;max-width:none;right:14px}#ui:has(#station:not([hidden])) #sight{visibility:hidden}
  #station{bottom:352px;left:50%;right:auto;translate:-50% 0;max-height:calc(100vh - 470px)}
 }
 @media (max-height:500px){
  #dash{grid-template-columns:minmax(170px,230px) minmax(0,1fr) minmax(170px,230px);padding:20px 14px 8px}
- #pace{grid-column:auto;order:0}#profile,#map{display:none}
+ #pace{grid-column:auto;order:0}#relief,#map{display:none}
  #body{font-size:12px;gap:0 8px;line-height:1.35}#body i{height:6px}
  #pace .big{font-size:30px}#pace .sub,#stat,#cut{font-size:13px}
- #tools{flex-direction:row}#tools button{font-size:13px;padding:0 8px}#tools .row{flex-wrap:nowrap}
+ #corner button{min-height:36px;font-size:13px}#tools{top:56px;flex-direction:row}#tools button{font-size:13px;padding:0 8px}#tools .row{flex-wrap:nowrap}
  #time{padding:6px 12px}#time b{font-size:22px}#time span{font-size:13px}
  #sight{top:84px}#sight strong{font-size:16px}#sight span{font-size:13px}
- #station{top:66px;bottom:auto;max-height:calc(100vh - 74px);width:340px;background:rgba(8,32,42,.92);z-index:1}
+ #cheat{top:66px;max-height:calc(100vh - 74px);min-height:0}
+ #station{top:104px;bottom:auto;max-height:calc(100vh - 74px);width:340px;background:rgba(8,32,42,.92);z-index:1}
  #station .grid button{min-height:44px;font-size:14px}
 }
 @media (pointer:coarse){.keys{display:none}#station:not([hidden])~#pads{display:none}#pads{display:flex;left:0;right:0;top:52%;justify-content:space-between;padding:0 10px}#pads button{width:56px;height:56px;font-size:24px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 
 /* on a computer the start button waits over the lake, in sight however tall the menu is */
-@media (min-width: 1000px) { #menu .cta { position: fixed; right: 6vw; bottom: 48px; font-size: 24px; min-height: 72px; padding: 0 48px; box-shadow: 0 10px 30px rgba(4, 20, 28, .5); } }
+@media (min-width: 1000px) { #menu .go { position: fixed; right: 6vw; bottom: 48px; } #menu .cta { font-size: 24px; min-height: 72px; padding: 6px 44px; box-shadow: 0 10px 30px rgba(4, 20, 28, .5); } #menu .cta.back { background: #f4f7f6; } }
 /* H: nothing but the view */
-.bare #ui > :not(#station, #say, .sheet) { opacity: 0; pointer-events: none; }
+.bare #ui > :not(#station, #say, #over, .sheet) { opacity: 0; pointer-events: none; }
 
 /* running through your own eyes: after a few quiet seconds the panels step aside */
 #ui > * { transition: opacity .6s; }
 #mini { left: 0; right: 0; bottom: 14px; text-align: center; font-size: 17px; text-shadow: 0 1px 5px rgba(0, 0, 0, .75); opacity: 0; }
 .calm:not(.bare) #mini { opacity: .92; }
-.calm #ui > :not(#station, #say, #sight, #mini, #veil, .sheet) { opacity: 0; }
+.calm #ui > :not(#station, #say, #sight, #mini, #veil, #corner, #cheat, #over, .sheet) { opacity: 0; }
+.calm #ui > #corner { opacity: .62; }
 .calm #ui > #dash { pointer-events: none; }
 #veil { inset: 0; background: #04161c; opacity: 0; transition: opacity .4s; display: grid; place-content: center; font-size: 26px; font-weight: 700; z-index: 5; }

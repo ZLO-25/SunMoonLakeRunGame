@@ -236,7 +236,7 @@ export class Forest {
   }
 
   /** Fewer full meshes, for machines that cannot keep up. */
-  ease(k) { this.opt.near = Math.max(34, this.opt.near * k); this.opt.low = Math.max(16, this.opt.low * k); this.near3d.value = this.opt.near; this.near = null; }
+  ease(k) { this.full ??= { near: this.opt.near, low: this.opt.low }; this.opt.near = Math.max(34, this.full.near * k); this.opt.low = Math.max(16, this.full.low * k); this.near3d.value = this.opt.near; this.near = null; }
 
   update(cx, cz, budget = 3) {
     const R = this.opt.reach, ti = Math.floor(cx / TILE), tj = Math.floor(cz / TILE), n = Math.ceil(R / TILE);

@@ -17,9 +17,20 @@ from common import CACHE, DATA, INNER, LAKE_LEVEL, features, grid_rc, name
 
 FULL = 42195.0
 STEP = 4.0
+STEEPEST = 0.1  # the watches never showed more for long
+EASE = 33.0  # metres of smoothing along the road
 X0, Y0, X1, Y1 = INNER
 W, H = (X1 - X0) // 10, (Y1 - Y0) // 10
 START, NORTH, TOUSHE, FAR = (-1408, 201), (566, 2449), (-1912, -1807), (-4707, -5619)
+# Heights read off the running watches in two race films (scenery-log.csv): watch kilometre, metres above sea level.
+# Satellite heights see tree tops and blur a road cut into a hillside; these were measured on the asphalt.
+# Where the film shows one steady slope between two readings, points in between are filled in along it.
+WATCH = 0.987  # a watch reads 28.95 km on this 28.57 km line
+SEEN = dict(
+    loop=[(0.25, 763), (0.5, 763), (0.62, 762.7), (0.75, 762), (0.88, 761.5), (1.0, 761), (1.1, 759), (1.4, 756), (1.65, 757), (2.2, 759), (6.6, 814), (11.7, 773), (12.25, 768.5), (13.7, 763),
+          (15.5, 827), (15.8, 845), (16.0, 854), (16.2, 859), (16.35, 857), (16.6, 843), (16.85, 832), (17.1, 825), (17.9, 782), (18.5, 765), (20.65, 770), (20.8, 770), (21.1, 772), (21.9, 771.5), (22.9, 755),
+          (23.15, 736), (23.65, 708), (23.85, 699), (24.7, 651), (25.1, 646), (25.45, 649), (25.8, 652), (26.1, 661), (28.35, 765), (28.65, 775), (28.95, 764)],
+    spur=[(26.0, 650), (26.6, 642), (27.2, 636), (27.8, 630), (28.5, 624), (29.3, 616), (32.0, 470), (32.9, 424)])
 
 
 # ---------- roads ----------
@@ -76,8 +87,15 @@ def runs(mask):
     return list(zip(k[::2], k[1::2] - 1))
 
 
-def profile(road, dem, ends=(None, None)):
-    """Road height: DEM along the line, bridged over tunnels/bridges, then graded."""
+def nudge(at, seen, noise=2.0):
+    """Smooth correction (kriging) that carries satellite heights onto the heights measured on the road."""
+    x, r = np.array(seen, float).T
+    k = lambda a, b: sum(s ** 2 * np.exp(-0.5 * (np.subtract.outer(a, b) / reach) ** 2) for s, reach in ((5, 700), (5, 180)))
+    return k(at, x) @ np.linalg.solve(k(x, x) + noise ** 2 * np.eye(len(x)), r)
+
+
+def profile(road, dem, ends=(None, None), seen=()):
+    """Road height: DEM along the line, bridged over tunnels/bridges, set to the measured points, then graded."""
     h = map_coordinates(dem, grid_rc(*road["xy"].T), order=1)
     step = road["len"] / (len(h) - 1)
     for i, j in runs(road["t"]) + runs(road["b"]):
@@ -86,14 +104,19 @@ def profile(road, dem, ends=(None, None)):
     for k, e in zip((0, -1), ends):
         if e is not None:
             h[k] = e
-    h = np.maximum(h, LAKE_LEVEL + 3.0) if h.min() > 700 else h
-    g = gaussian_filter1d(h, 110 / step, mode="nearest")
-    grade = np.clip(np.diff(g) / step, -0.092, 0.092)
-    grade = gaussian_filter1d(grade, 20 / step, mode="nearest")
-    out = np.r_[0, np.cumsum(grade)] * step
-    a, b = ends[0] or g[0], ends[1] or g[-1]
-    out += a - out[0]
-    out += np.linspace(0, b - out[-1], len(out))
+    h = np.maximum(h, LAKE_LEVEL + 5.0) if h.min() > 700 else h
+    # EASE is the one free number: chosen so the loop climbs what the organiser states (about 615 m)
+    g = gaussian_filter1d(h, EASE / step, mode="nearest")
+    at = step * np.arange(len(h))
+    out = g
+    for _ in range(4):  # limiting the grade shifts the heights, so measure and limit again until both hold
+        fix = nudge(at, [(m, y - np.interp(m, at, out)) for m, y in seen]) if seen else 0
+        want = out + fix + (0 if seen else gaussian_filter1d(g - out, 200 / step))
+        grade = gaussian_filter1d(np.clip(np.diff(want) / step, -STEEPEST, STEEPEST), 12 / step, mode="nearest")
+        out = want[0] + np.r_[0, np.cumsum(grade)] * step
+        for k, e in zip((0, -1), ends):  # meet the neighbouring road over the last 150 m
+            if e is not None:
+                out = out + (e - out[k]) * np.exp(-((at - at[k]) / 75) ** 2)
     return out
 
 
@@ -122,10 +145,11 @@ def main():
     spur = smooth_line(g, trace(g, TOUSHE, FAR))
     home = smooth_line(g, trace(g, TOUSHE, (-1376, -501), (-1419, 130), START))
     at = lambda p: float(map_coordinates(low, np.array(grid_rc(*p)).reshape(2, 1), order=1)[0])
-    hs, ht = at(ring["xy"][0]), at(ring["xy"][-1])
-    ring["h"] = profile(ring, low, (hs, ht))
-    spur["h"] = profile(spur, low, (ht, None))
-    home["h"] = profile(home, low, (ht, hs))
+    loop = [(k * 1000 * WATCH, y) for k, y in SEEN["loop"]]
+    hs, ht = 764.0, 653.0  # start arch and the 29K/42K split, from the same films
+    ring["h"] = profile(ring, low, (hs, ht), [q for q in loop if q[0] < ring["len"]])
+    home["h"] = profile(home, low, (ht, hs), [(m - ring["len"], y) for m, y in loop if m >= ring["len"]])
+    spur["h"] = profile(spur, low, (ht, None), [((k - 25.9) * 1000 * WATCH, y) for k, y in SEEN["spur"]])
     turn = (FULL - ring["len"] - home["len"]) / 2
     assert 6300 < turn < spur["len"] - 40, (turn, spur["len"])
     print("ring %.0f spur %.0f turn %.0f home %.0f" % (ring["len"], spur["len"], turn, home["len"]))

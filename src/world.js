@@ -16,7 +16,7 @@ import { RaceDay } from './raceday.js';
 import { RoadWorks } from './road.js';
 import { Sky } from './sky.js';
 import { HillShadow, Terrain } from './terrain.js';
-import { rng, smooth } from './util.js';
+import { clamp, lerp, rng, smooth } from './util.js';
 import { Lake } from './water.js';
 
 export const LEVEL = {
@@ -109,11 +109,12 @@ export class World {
     }
     return this.avenue.filter((t) => Math.floor(t.x / size) === tx && Math.floor(t.z / size) === tz);
   }
-  /** One step lighter: fewer pixels first, then fewer tree meshes and runners in full detail. */
-  ease() {
-    this.scale = Math.max(0.55, (this.scale ?? 1) * 0.84);
-    this.forest.ease(0.86);
-    this.crowd.caps = this.crowd.caps.map((n) => Math.ceil(n * 0.85));
+  /** One step lighter (-1) or richer (1): pixels, tree meshes and runners in full detail go up and down together. */
+  ease(way) {
+    this.step = clamp((this.step ?? 0) - way, 0, 4);
+    this.scale = Math.max(0.55, 0.84 ** this.step);
+    this.forest.ease(0.86 ** this.step);
+    this.crowd.caps = this.q.crowd.map((n) => Math.ceil(n * 0.85 ** this.step));
     this.resize();
   }
   resize() {
@@ -121,7 +122,7 @@ export class World {
     this.renderer.setPixelRatio(px);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    this.camera.fov = w < h ? 78 : this.first ? 68 : 60;
+    this.camera.fov = this.fov = w < h ? 78 : this.first ? 68 : 60;
     this.camera.near = this.first ? 0.12 : 0.25;
     this.camera.setViewOffset(w, h, 0, Math.round(h * 0.085), w, h); // keep the runner clear of the dashboard
     this.composer?.dispose();
@@ -134,23 +135,26 @@ export class World {
     this.composer.addPass(this.eye);
     this.composer.addPass(this.print);
   }
-  /** Seen through the runner's own eyes, or from behind. */
-  lens(first) {
-    if (this.first === first) return;
-    this.first = first;
-    this.resize();
+  /** Seen through the runner's own eyes, or from behind; the view widens at speeds no runner reaches. */
+  lens(first, speed = 0) {
+    if (this.first !== first) { this.first = first; this.resize(); }
+    const wide = this.fov + 20 * smooth(8, 70, speed);
+    if (Math.abs(wide - this.camera.fov) > 0.02) { this.camera.fov = lerp(this.camera.fov, wide, 0.06); this.camera.updateProjectionMatrix(); }
   }
+  /** Weather picked by hand, or null for the usual morning. */
+  force(sky) { this.sky_ = sky; }
   /** Morning mist burns off between 06:30 and 09:30. */
-  weather(hours) { return { mist: 1 - smooth(6.6, 9.6, hours), cloud: 0.25 + 0.45 * smooth(9, 13, hours) }; }
+  weather(hours) { return this.sky_ ?? { mist: 1 - smooth(6.6, 9.6, hours), cloud: 0.25 + 0.45 * smooth(9, 13, hours) }; }
   settle(x, z) { // finish all streaming around a point, for loading and for tests
     while (this.terrain.update(x, z, 1e4));
     while (this.road.update(x, z, 420, 50));
     while (this.forest.update(x, z, 1e4));
   }
-  stream(x, z) {
-    this.terrain.update(x, z, 5);
-    this.road.update(x, z, 420, 1);
-    this.forest.update(x, z, 3);
+  stream(x, z, speed = 0) { // more time for laying out scenery the faster it goes by
+    const k = 1 + smooth(8, 60, speed) * 2;
+    this.terrain.update(x, z, 5 * k);
+    this.road.update(x, z, 420, k > 1.8 ? 2 : 1);
+    this.forest.update(x, z, 3 * k);
   }
   render(hours, focus, real) {
     if (!this.baked && this.forest.leaf.map.image && this.forest.bark.map.image) { this.baked = true; this.forest.bakeNow(); }
