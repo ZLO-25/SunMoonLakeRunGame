@@ -12,12 +12,12 @@ const WORDS = [ // road, metres, text, lane
   ['ring', 1165, '慢'], ['ring', 5290, '慢'], ['ring', 9180, '慢'], ['ring', 10900, '纜車'], ['ring', 11340, '大客車'], ['ring', 14620, '慢'], ['ring', 17260, '慢'], ['ring', 21900, '慢'], ['home', 2760, '慢'],
 ];
 const CROSS = [['ring', 2290, 0xe8e8e2, null], ['ring', 12290, 0xe8e8e2, 0x1c6b45], ['ring', 24700, 0xe8e8e2, null]];
-const CONES = [['ring', 2020, 2420], ['ring', 11150, 12650], ['ring', 24250, 25400], ['home', 40, 620]];
+const CONES = [['ring', 2020, 2420], ['ring', 11150, 12650], ['ring', 24250, 25400], ['home', 60, 2960]];
 
 /** 0 on an open road, 1 beside parked vehicles, easing over 45 m. */
 export function squeeze(road, u) {
-  let k = 0;
-  for (const p of PARKED) if (p.road === road.id) k = Math.max(k, smooth(p.a - 50, p.a - 5, u) * (1 - smooth(p.b + 5, p.b + 50, u)));
+  let k = road.id === 'home' && road.inTunnel(u, 60) ? 1 : 0; // the bore is narrower than the carriageway
+  for (const p of PARKED) if (p.road === road.id && p.kind === 'car') k = Math.max(k, smooth(p.a - 50, p.a - 5, u) * (1 - smooth(p.b + 5, p.b + 50, u)));
   return k;
 }
 /** Where a runner in this lane goes when the left lane is taken. */
@@ -98,7 +98,7 @@ export class RaceDay {
         return m;
       });
       spots.forEach((u, i) => {
-        road.at(u, -HALF + (p.kind === 'car' ? 0.95 : 1.18) + r() * 0.12, o); // nose towards the runners, as the far lane drives
+        road.at(u, -HALF - road.extra(u) + (p.kind === 'car' ? 0.95 : 1.18) + r() * 0.12, o); // nose towards the runners, as the far lane drives
         M.makeRotationFromEuler(new THREE.Euler(0, Math.atan2(o.dz, -o.dx) + (r() - 0.5) * 0.02, -Math.atan(o.grade), 'YZX')).setPosition(o.x, o.y + 0.03, o.z);
         for (const m of sets) m.setMatrixAt(i, M);
         sets[0].setColorAt(i, c.set((p.kind === 'car' ? CARS : COACHES)[Math.floor(r() * (p.kind === 'car' ? CARS : COACHES).length)]));
@@ -111,8 +111,9 @@ export class RaceDay {
     const n = Math.max(2, Math.ceil(u1 - u0)), pos = [], uv = [], ix = [], q = {};
     for (let j = 0; j <= n; j++) for (let i = 0; i <= 2; i++) {
       const o = o0 + (o1 - o0) * i / 2;
-      road.at(u0 + (u1 - u0) * j / n, o, q);
-      pos.push(q.x, q.y + 0.05 * (1 - Math.abs(o) / HALF) + 0.012, q.z); uv.push(i / 2, j / n);
+      const u = u0 + (u1 - u0) * j / n, w = road.extra(u);
+      road.at(u, o + w, q);
+      pos.push(q.x, q.y + 0.05 * (1 - Math.abs(o + w) / (HALF + w)) + 0.012, q.z); uv.push(i / 2, j / n);
       if (j < n && i < 2) { const a = j * 3 + i; ix.push(a, a + 1, a + 3, a + 1, a + 4, a + 3); }
     }
     const g = new THREE.BufferGeometry();
@@ -160,7 +161,7 @@ export class RaceDay {
     for (const [g, mat] of model) {
       const m = new THREE.InstancedMesh(g, mat, spots.length);
       m.castShadow = true; m.frustumCulled = false;
-      spots.forEach(([road, u], i) => { road.at(u, -3.95, o); M.makeRotationY(i * 1.7).setPosition(o.x, o.y + 0.02, o.z); m.setMatrixAt(i, M); });
+      spots.forEach(([road, u], i) => { road.at(u, road.extra(u) > 1 ? 0.42 : -3.95, o); M.makeRotationY(i * 1.7).setPosition(o.x, o.y + 0.02, o.z); m.setMatrixAt(i, M); });
       this.group.add(m);
     }
   }

@@ -237,7 +237,7 @@ export class Crowd {
     let shade = 0;
     const used = [0, 0, 0], n = this.sets.map(() => 0), L = this.kit.people[0].lods.length;
     for (const h of people) {
-      let lod = h.d < 9 ? 0 : h.d < 38 ? 1 : 2;
+      let lod = h.d < 13 ? 0 : h.d < 44 ? 1 : 2;
       while (lod < 3 && used[lod] >= this.caps[lod]) lod++;
       if (lod > 2) continue;
       used[lod]++;

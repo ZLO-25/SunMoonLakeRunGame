@@ -69,7 +69,7 @@ export class Land {
     for (let s = 0; s < 2; s++) {
       const q = s ? 1 : -1;
       for (let i = 0; i < r.n; i++) {
-        const at = (o) => this.base(r.x[i] - r.dz[i] * q * o, r.z[i] + r.dx[i] * q * o) - r.y[i];
+        const at = (o) => this.base(r.x[i] - r.dz[i] * q * (o + r.wide[i]), r.z[i] + r.dx[i] * q * (o + r.wide[i])) - r.y[i];
         raw[s][i] = at(9);
         r.drop[s][i] = Math.max(0, -Math.min(at(9), at(16)));
       }
@@ -122,7 +122,7 @@ export class Land {
       o.f = clamp(o.i + along, 0, r.n - 1.001);
       const i = Math.floor(o.f), t = o.f - i;
       const px = lerp(r.x[i], r.x[i + 1], t), pz = lerp(r.z[i], r.z[i + 1], t);
-      o.d = Math.hypot(x - px, z - pz);
+      o.d = Math.max(0, Math.hypot(x - px, z - pz) - lerp(r.wide[i], r.wide[i + 1], t)); // from here on a wide road is a narrow one with its kerbs moved
       o.side = (x - px) * -r.dz[i] + (z - pz) * r.dx[i] >= 0 ? 1 : 0;
       o.y = lerp(r.y[i], r.y[i + 1], t);
       o.wall = lerp(r.wall[o.side][i], r.wall[o.side][i + 1], t);
@@ -154,7 +154,7 @@ export class Land {
       keep *= t;
     }
     if (info) { info.d = near; info.cut = cut; }
-    const rough = smooth(6, 16, near);
+    const rough = smooth(6, 16, near) * (this.lanes ? smooth(2, 6, this.lanes.at(x, z, 0)) : 1);
     const n = rough ? (noise2(x * 0.13, z * 0.13) - 0.5) * 1.1 + (noise2(x * 0.41 + 9, z * 0.41) - 0.5) * 0.35 : 0;
     if (b > this.lake + 0.4 || b < this.lake - 25) b += n * rough;
     for (const p of this.pads) {

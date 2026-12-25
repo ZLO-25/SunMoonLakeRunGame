@@ -40,6 +40,25 @@ test('the course is a full marathon with the published shape', () => {
   assert.ok(Math.abs(course.total29 - 29000) < 900, `29K length, got ${course.total29}`);
 });
 
+test('heights match the watches in the race films and the climbing the organiser states', () => {
+  course.race = 'loop';
+  const seen = [[0.5, 763], [1.4, 756], [6.6, 814], [11.7, 773], [13.7, 763], [15.5, 827], [16.2, 859], [17.9, 782], [20.65, 770], [23.15, 736], [24.7, 651], [26.1, 661], [28.65, 775]];
+  for (const [km, y] of seen) { const h = course.pose(km * 987).y; assert.ok(Math.abs(h - y) < 5, `${km} km on the watch: ${h} against ${y}`); }
+  assert.ok(Math.abs(course.relief.gain / 615 - 1) < 0.05, `loop climbs ${course.relief.gain}`);
+  course.race = 'full';
+  assert.ok(Math.abs(course.relief.gain / 948 - 1) < 0.07, `marathon climbs ${course.relief.gain}`);
+  for (const id of ['loop', 'full']) { course.race = id; for (let s = 0; s < course.total; s += 20) assert.ok(Math.abs(course.grade(s)) < 0.105, `${id} ${s}: ${course.grade(s)}`); }
+  course.race = 'full';
+});
+
+test('cheats: a set pace is held on any slope and nobody tires', () => {
+  const b = new Body('city');
+  b.cheat = { pace: 30, tireless: true };
+  for (let i = 0; i < 600; i++) b.step(0.5, 0.85, 0.09, 20);
+  assert.ok(Math.abs(b.v - 1000 / 30) < 0.1);
+  assert.ok(b.gly > 390 && b.legs === 0 && b.cramp === 0);
+});
+
 test('the 29K loop uses stations 1 to 10 and 14, starts five minutes later and skips the spur', () => {
   const r = makeRace(course, 'loop');
   assert.deepEqual(r.stations.map((q) => q.no), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14]);

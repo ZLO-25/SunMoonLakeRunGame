@@ -14,15 +14,16 @@ import { Props } from './props.js';
 import { STATIONS } from './race.js';
 import { RaceDay } from './raceday.js';
 import { RoadWorks } from './road.js';
+import { Side } from './side.js';
 import { Sky } from './sky.js';
 import { HillShadow, Terrain } from './terrain.js';
-import { rng, smooth } from './util.js';
+import { clamp, lerp, rng, smooth } from './util.js';
 import { Lake } from './water.js';
 
 export const LEVEL = {
   low: { px: 0.8, mirror: 0, reach: 420, near: 46, card: 256, low: 18, shadow: 1024, msaa: 0, crowd: [2, 16, 60], bloom: false },
-  mid: { px: 1, mirror: 512, reach: 800, near: 60, card: 384, low: 28, shadow: 2048, msaa: 4, crowd: [6, 40, 110], bloom: true },
-  high: { px: 1.5, mirror: 1024, reach: 1150, near: 84, card: 512, low: 40, shadow: 4096, msaa: 4, crowd: [12, 60, 170], bloom: true },
+  mid: { px: 1, mirror: 512, reach: 800, near: 60, card: 384, low: 28, shadow: 2048, msaa: 4, crowd: [14, 50, 120], bloom: true },
+  high: { px: 1.5, mirror: 1024, reach: 1150, near: 84, card: 512, low: 40, shadow: 4096, msaa: 4, crowd: [40, 90, 190], bloom: true },
 };
 
 export async function loadData(progress) {
@@ -67,20 +68,22 @@ export class World {
     this.camera.layers.enable(1);
     this.course = new Course(data.route);
     // tunnel mouths, pointing into the hill
-    data.portals = Object.values(this.course.roads).flatMap((road) => road.tunnels.flatMap(([a, b]) => [[a, 1], [b, -1]].map(([i, d]) => ({ x: road.x[i], y: road.y[i], z: road.z[i], dx: road.dx[i] * d, dz: road.dz[i] * d }))));
+    data.portals = Object.values(this.course.roads).flatMap((road) => road.tunnels.flatMap(([a, b]) => [[a, 1], [b, -1]].map(([i, d]) => ({ x: road.x[i], y: road.y[i], z: road.z[i], dx: road.dx[i] * d, dz: road.dz[i] * d, w: 5.3 + road.wide[i] }))));
     this.land = new Land(data.heights, data.coverBytes, this.course, data.lake);
     for (const st of STATIONS) if (!st.back) this.land.layby(st.km * 1000 - 8, st.km * 1000 + 20, 8);
     this.land.layby(8, 46, 8);
+    data.course = this.course;
+    data.side = this.land.lanes = new Side(data.places.paths, data.places.buildings.map((b) => b[3]));
     this.places = new Places(this.scene, this.land, data, models);
     this.sky = new Sky(this.scene, r);
     this.sky.light.shadow.mapSize.setScalar(q.shadow);
     this.hill = new HillShadow(r, data.heightTex);
+    for (const st of STATIONS) for (let k = -7; k <= 19; k += 5) { const p = this.course.pose(st.km * 1000 + k, 7.6); this.places.clear.push([p.x, p.z, 4]); }
+    for (let s = 8; s < 46; s += 6) { const p = this.course.pose(s, 7.6); this.places.clear.push([p.x, p.z, 4]); }
     this.places.populate(data);
     this.terrain = new Terrain(this.land, data);
     this.road = new RoadWorks(this.land, data);
     this.forest = new Forest(r, this.scene, this.land, data, trees, q);
-    for (const st of STATIONS) for (let k = -7; k <= 19; k += 5) { const p = this.course.pose(st.km * 1000 + k, 7.6); this.places.clear.push([p.x, p.z, 4]); }
-    for (let s = 8; s < 46; s += 6) { const p = this.course.pose(s, 7.6); this.places.clear.push([p.x, p.z, 4]); }
     this.forest.blocked = (x, z) => this.places.blocked(x, z);
     this.forest.extra = (tx, tz, size) => this.#avenue(tx, tz, size);
     this.scene.add(this.terrain.group, this.road.group);
@@ -109,11 +112,12 @@ export class World {
     }
     return this.avenue.filter((t) => Math.floor(t.x / size) === tx && Math.floor(t.z / size) === tz);
   }
-  /** One step lighter: fewer pixels first, then fewer tree meshes and runners in full detail. */
-  ease() {
-    this.scale = Math.max(0.55, (this.scale ?? 1) * 0.84);
-    this.forest.ease(0.86);
-    this.crowd.caps = this.crowd.caps.map((n) => Math.ceil(n * 0.85));
+  /** One step lighter (-1) or richer (1): pixels, tree meshes and runners in full detail go up and down together. */
+  ease(way) {
+    this.step = clamp((this.step ?? 0) - way, 0, 4);
+    this.scale = Math.max(0.55, 0.84 ** this.step);
+    this.forest.ease(0.86 ** this.step);
+    this.crowd.caps = this.q.crowd.map((n) => Math.ceil(n * 0.85 ** this.step));
     this.resize();
   }
   resize() {
@@ -121,7 +125,7 @@ export class World {
     this.renderer.setPixelRatio(px);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    this.camera.fov = w < h ? 78 : this.first ? 68 : 60;
+    this.camera.fov = this.fov = w < h ? 78 : this.first ? 68 : 60;
     this.camera.near = this.first ? 0.12 : 0.25;
     this.camera.setViewOffset(w, h, 0, Math.round(h * 0.085), w, h); // keep the runner clear of the dashboard
     this.composer?.dispose();
@@ -134,23 +138,26 @@ export class World {
     this.composer.addPass(this.eye);
     this.composer.addPass(this.print);
   }
-  /** Seen through the runner's own eyes, or from behind. */
-  lens(first) {
-    if (this.first === first) return;
-    this.first = first;
-    this.resize();
+  /** Seen through the runner's own eyes, or from behind; the view widens at speeds no runner reaches. */
+  lens(first, speed = 0) {
+    if (this.first !== first) { this.first = first; this.resize(); }
+    const wide = this.fov + 20 * smooth(8, 70, speed);
+    if (Math.abs(wide - this.camera.fov) > 0.02) { this.camera.fov = lerp(this.camera.fov, wide, 0.06); this.camera.updateProjectionMatrix(); }
   }
+  /** Weather picked by hand, or null for the usual morning. */
+  force(sky) { this.sky_ = sky; }
   /** Morning mist burns off between 06:30 and 09:30. */
-  weather(hours) { return { mist: 1 - smooth(6.6, 9.6, hours), cloud: 0.25 + 0.45 * smooth(9, 13, hours) }; }
+  weather(hours) { return this.sky_ ?? { mist: 1 - smooth(6.6, 9.6, hours), cloud: 0.25 + 0.45 * smooth(9, 13, hours) }; }
   settle(x, z) { // finish all streaming around a point, for loading and for tests
     while (this.terrain.update(x, z, 1e4));
     while (this.road.update(x, z, 420, 50));
     while (this.forest.update(x, z, 1e4));
   }
-  stream(x, z) {
-    this.terrain.update(x, z, 5);
-    this.road.update(x, z, 420, 1);
-    this.forest.update(x, z, 3);
+  stream(x, z, speed = 0) { // more time for laying out scenery the faster it goes by
+    const k = 1 + smooth(8, 60, speed) * 2;
+    this.terrain.update(x, z, 5 * k);
+    this.road.update(x, z, 420, k > 1.8 ? 2 : 1);
+    this.forest.update(x, z, 3 * k);
   }
   render(hours, focus, real) {
     if (!this.baked && this.forest.leaf.map.image && this.forest.bark.map.image) { this.baked = true; this.forest.bakeNow(); }

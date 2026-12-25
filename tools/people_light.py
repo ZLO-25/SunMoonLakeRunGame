@@ -32,17 +32,18 @@ def sphere(n):
 def bake(job):
     pos, nor, zone, tri = job
     v, n = pos / 1e4, nor / np.maximum(np.linalg.norm(nor, axis=1, keepdims=True), 1e-6)
-    solid = tri[np.isin(zone[tri[:, 0], 0], (SKIN, TOP, BOTTOM, SHOE, HAIR, TIGHTS))]
     pts = [Vector(p) for p in v]
-    tree = BVHTree.FromPolygons(pts, solid.tolist())
+    body = lambda *kinds: BVHTree.FromPolygons(pts, tri[np.isin(zone[tri[:, 0], 0], kinds)].tolist())
+    tree, bald = body(SKIN, TOP, BOTTOM, SHOE, HAIR, TIGHTS), body(SKIN, TOP)  # a cap is worn over the hair, which is not drawn above it
     cloth = {z: BVHTree.FromPolygons(pts, tri[np.isin(zone[tri[:, 0], 0], over)].tolist()) for z, over in OVER.items()}
     dirs, out = sphere(RAYS), np.zeros((len(v), 2), "u1")
     for i in range(len(v)):
         d = dirs + n[i]
         d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-6)
         at, lost = Vector(v[i] + n[i] * .004), 0.
+        block = bald if zone[i, 0] == CAP else tree
         for q in d:
-            hit = tree.ray_cast(at, Vector(q), REACH)[3]
+            hit = block.ray_cast(at, Vector(q), REACH)[3]
             if hit is not None:
                 lost += 1 - hit / REACH
         z = int(zone[i, 0])

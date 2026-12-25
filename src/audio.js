@@ -69,12 +69,13 @@ export class Sound {
       o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.75);
     });
   }
+  hush() { if (this.ctx) this.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.2); }
   ambient(forest, crowd, speed, { near = 0, tunnel = false } = {}) {
     const c = this.ctx;
     if (!c) return;
     const t = c.currentTime, on = this.on ? 1 : 0;
     this.out.gain.setTargetAtTime(on * 0.55, t, 0.1);
-    this.wind.g.gain.setTargetAtTime(0.035 + 0.02 * speed, t, 0.5);
+    this.wind.g.gain.setTargetAtTime(Math.min(0.42, 0.035 + 0.02 * speed), t, 0.5);
     this.people.g.gain.setTargetAtTime(0.05 * crowd, t, 0.4);
     this.people.b.frequency.setTargetAtTime(760 + 380 * Math.sin(t * 2.3) * Math.sin(t * 0.7), t, 0.2);
     this.echo.gain.setTargetAtTime(tunnel ? 0.5 : 0, t, 0.3);

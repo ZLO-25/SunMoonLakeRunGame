@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLSL, MAP, U, tex, wire } from './core.js';
 import { RIBBON } from './land.js';
+import { LANE } from './side.js';
 
 const LEAF = 64, N = 32, ROOT = 2048;
 
@@ -9,24 +10,24 @@ export function groundMaterial(data, ribbon) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.97, metalness: 0, envMapIntensity: 0.55 });
   const t = groundMaterial.shared ??= {
     colour: { value: data.colour }, cover: { value: data.coverTex }, litter: { value: tex('litter.jpg') }, grass: { value: tex('grass.jpg') },
-    litterN: { value: tex('litter_n.jpg', { srgb: false }) }, grassN: { value: tex('grass_n.jpg', { srgb: false }) }, cut: { value: tex('cut.jpg') }, lakeY: { value: data.lake }, ribbonFar: { value: 380 },
-    portals: { value: data.portals.map((p) => new THREE.Vector4(p.x, p.z, p.dx, p.dz)) }, portalY: { value: data.portals.map((p) => p.y) },
+    litterN: { value: tex('litter_n.jpg', { srgb: false }) }, grassN: { value: tex('grass_n.jpg', { srgb: false }) }, cut: { value: tex('cut.jpg') }, lakeY: { value: data.lake }, side: { value: data.side.tex }, tar: { value: tex('asphalt.jpg') }, ribbonFar: { value: 380 },
+    portals: { value: data.portals.map((p) => new THREE.Vector4(p.x, p.z, p.dx, p.dz)) }, portalY: { value: data.portals.map((p) => new THREE.Vector2(p.y, p.w)) },
   };
   return wire(m, (s) => {
-    Object.assign(s.uniforms, { tColour: t.colour, tCover: t.cover, tLitter: t.litter, tGrass: t.grass, tRock: t.cut, tLitterN: t.litterN, tGrassN: t.grassN, lakeY: t.lakeY, ribbonFar: t.ribbonFar, portals: t.portals, portalY: t.portalY });
+    Object.assign(s.uniforms, { tSide: t.side, tTar: t.tar, tColour: t.colour, tCover: t.cover, tLitter: t.litter, tGrass: t.grass, tRock: t.cut, tLitterN: t.litterN, tGrassN: t.grassN, lakeY: t.lakeY, ribbonFar: t.ribbonFar, portals: t.portals, portalY: t.portalY });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float rd; varying float vRd; varying vec3 vNw;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vRd=rd; vNw=normal;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         varying float vRd; varying vec3 vNw;
-        uniform sampler2D tColour,tCover,tLitter,tGrass,tRock,tLitterN,tGrassN; uniform float lakeY,ribbonFar;
-        uniform vec4 portals[${data.portals.length}]; uniform float portalY[${data.portals.length}];`)
+        uniform sampler2D tColour,tCover,tLitter,tGrass,tRock,tLitterN,tGrassN,tSide,tTar; uniform float lakeY,ribbonFar;
+        uniform vec4 portals[${data.portals.length}]; uniform vec2 portalY[${data.portals.length}];`)
       .replace('#include <map_fragment>', /* glsl */ `
         float dist=distance(vWP,uCam);
         ${ribbon ? 'if(vRd<0.) discard;' : `if(vRd<${(RIBBON - 1.2).toFixed(1)} && dist<ribbonFar) discard;`}
         for(int i=0;i<${data.portals.length};i++){ // open the hillside at tunnel mouths
           vec2 q=vWP.xz-portals[i].xy; float al=dot(q,portals[i].zw), ac=abs(q.x*portals[i].w-q.y*portals[i].z);
-          if(al>-5.&&al<30.&&ac<5.3&&vWP.y<portalY[i]+6.) discard; }
+          if(al>-5.&&al<30.&&ac<portalY[i].y&&vWP.y<portalY[i].x+6.) discard; }
         vec2 muv=vec2((vWP.x-(${MAP.x0}.))/${MAP.w}.,(vWP.z-(${MAP.z0}.))/${MAP.h}.);
         vec3 sat=texture2D(tColour,muv).rgb;
         vec4 cov=texture2D(tCover,muv);
@@ -34,23 +35,30 @@ export function groundMaterial(data, ribbon) {
         float n1=fbm(vWP.xz*.06), n2=vnoise(vWP.xz*.9);
         // close range: leaf litter under trees, rough grass elsewhere, bare cut on steep faces
         vec3 lit=texture2D(tLitter,vWP.xz*.42).rgb*mix(.75,1.1,n1)*1.15;
-        vec3 gra=texture2D(tGrass,vWP.xz*.36).rgb*mix(.8,1.35,n1)*mix(vec3(1.),vec3(1.18,1.05,.75),smoothstep(.45,.7,n1));
+        vec3 gra=texture2D(tGrass,vWP.xz*.36).rgb*mix(1.15,1.8,n1)*mix(vec3(1.),vec3(1.32,1.08,.78),smoothstep(.42,.66,n1));
         float verge=1.-smoothstep(5.,13.,vRd);
         float grass=clamp(max((1.-cov.r)*1.1, verge*.95)+(n1-.5)*.9,0.,1.);
         vec3 near_=mix(lit,gra,smoothstep(.35,.65,grass));
         vec3 rock=texture2D(tRock,vec2((vWP.x+vWP.z)*.3,vWP.y*.36)).rgb*mix(vec3(.7,.62,.5),vec3(.5,.56,.34),smoothstep(.4,.7,n1));
         near_=mix(near_,rock,smoothstep(.42,.62,slope+(n2-.5)*.25)*.8);
-        near_=mix(near_,vec3(.27,.255,.225)*(.7+.5*n2),smoothstep(.55,.95,cov.b)*(1.-verge)*.75);
+        vec2 lane=texture2D(tSide,muv).rg*12.;
+        vec3 tar=texture2D(tTar,vWP.xz*.3).rgb;
+        float yard=smoothstep(.42,.62,cov.b+(n1-.5)*.25)*smoothstep(4.6,5.1,vRd); // swept concrete between the houses, moss in the corners
+        yard=max(yard,(1.-smoothstep(1.2,2.6,lane.g+n2))*step(5.,vRd));
+        near_=mix(near_,tar*vec3(1.75,1.7,1.58)*mix(.72,1.12,n1)*mix(vec3(1.),vec3(.62,.72,.5),smoothstep(.62,.78,n1)*.6),yard);
+        float path=(1.-smoothstep(${(LANE - 0.15).toFixed(2)},${(LANE + 0.1).toFixed(2)},lane.r+(n2-.5)*.25))*smoothstep(4.7,5.2,vRd);
+        near_=mix(near_,tar*mix(.85,1.15,n1),path);
         float wet=smoothstep(1.4,.1,vWP.y-lakeY); near_*=mix(1.,.45,wet);
         // long range: the November satellite colour, broken up into tree crowns
         float crown=vnoise(vWP.xz*.16)*.6+vnoise(vWP.xz*.37+7.)*.4;
         vec3 far_=sat*mix(1.,mix(.50,1.42,smoothstep(.2,.8,crown)),cov.r*smoothstep(4200.,300.,dist)*.9+cov.r*.1);
         far_=mix(far_,far_*vec3(1.02,1.0,.86),.5);
         ${ribbon ? '' : 'far_=mix(far_,vec3(.30,.30,.30),(1.-smoothstep(3.5,6.5,vRd))*step(ribbonFar,dist));'}
-        diffuseColor.rgb=mix(near_*mix(vec3(1.),min(sat*3.6+.35,vec3(1.25)),.45),far_,smoothstep(90.,620.,dist));`)
+        far_=mix(far_,vec3(.23,.225,.215),max(path,yard*.5));
+        diffuseColor.rgb=mix(near_*mix(vec3(1.),min(sat*3.6+.35,vec3(1.25)),.45*(1.-max(path,yard))),far_,smoothstep(90.,620.,dist));`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `
         if(dist<70.){ // scanned relief of leaves and turf underfoot
-          vec3 m=mix(texture2D(tLitterN,vWP.xz*.42).xyz,texture2D(tGrassN,vWP.xz*.36).xyz,smoothstep(.35,.65,grass))*2.-1.;
+          vec3 m=mix(texture2D(tLitterN,vWP.xz*.42).xyz,texture2D(tGrassN,vWP.xz*.36).xyz,smoothstep(.35,.65,grass))*2.-1.; m.xy*=1.-.8*max(path,yard);
           normal=normalize(normal+(viewMatrix*vec4(m.x,0.,-m.y,0.)).xyz*.9*(1.-smoothstep(25.,70.,dist)));
         }
         { // crown-sized bumps so far forest catches the low sun

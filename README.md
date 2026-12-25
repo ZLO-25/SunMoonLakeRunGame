@@ -32,10 +32,24 @@
 | V | 頭部晃動多或少（容易暈的人用「少」） |
 | H | 收起介面，只看風景 |
 | 空白鍵 | 暫停 |
+| Esc、右上角「回首頁」 | 選單、回首頁（進度會留著，首頁按「接著跑」） |
+| ?、右上角「操作說明」 | 比賽中隨時再看怎麼操作 |
+| B、右上角「外掛」 | 配速 4:00 到 0:10、不會累、不關門、傳送、換時刻與天氣 |
 
 一開始是第一人稱、真實速度。幾秒不動滑鼠，儀表就會退到一旁，只留一行配速；動一下滑鼠就回來。
 
 以電腦為主，有獨立顯示卡時建議用「高」畫質。跑不順時遊戲會自動減輕畫面，也可以在首頁把畫質調低。
+
+## 坡度資料從哪來
+
+```
+衛星高程（Copernicus、SRTM）──┐
+                              ├─→ 校正 ─→ 平滑 ─→ 29K 爬升約 614 公尺（官方約 615）
+兩支參賽影片裡手錶的海拔讀數 ─┘                    全馬約 915 公尺（官方約 948）
+```
+
+下方大圖每 100 公尺一格，越紅上坡越陡、越藍下坡越陡。滑鼠移上去看海拔與坡度；開外掛後點一下就傳送過去。
+房屋位置取自地圖，外觀與招牌是照台灣街屋的樣子做的，不是實際店家。
 
 ## 執行
 
@@ -53,7 +67,7 @@ npm run build:text  # 輸出到 dist-text/，給不接受 .bin、.glb 檔的網�
 tools/                     事前準備（Python）
   fetch_data.py            下載開放資料、掃描植物與材質、人體與動作資料
   build_world.py           → public/data   高程、路線、建物、湖岸
-  make_textures.py         → public/tex    屋瓦、建物立面
+  make_textures.py         → public/tex    屋瓦
   scan_textures.py         → public/tex    實拍的柏油、落葉、草地、牆、樹皮
   blender/foliage.py       → public/tex    用掃描植物拍出的枝葉
   blender/trees.py         → public/assets 樹、芒草、蕨類
@@ -64,6 +78,7 @@ src/                       遊戲（three.js）
   sim.js  race.js          體能、補給、關門時間、其他跑者（不含繪圖）
   course.js land.js        路線與地面
   roadside.js              每一段路的護欄、山壁、標線、視野
+  town.js side.js          聚落的街屋、招牌、機車，小巷與空地
   raceday.js               比賽日才有的：路邊車輛、路面大字、斑馬線、三角錐
   eye.js                   自動曝光與最後的色調
   terrain/road/forest/water/sky/places/props/crowd   畫面

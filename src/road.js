@@ -33,16 +33,16 @@ export class RoadWorks {
     this.live = new Map();
     const asphalt = new THREE.MeshStandardMaterial({ map: tex('asphalt.jpg'), normalMap: tex('asphalt_n.jpg', { srgb: false }), normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.93, envMapIntensity: 0.55 });
     this.road = wire(asphalt, (s) => {
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 edge; varying vec2 vRoad; varying vec2 vEdge;')
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 edge; varying vec2 vRoad; varying vec3 vEdge;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n vRoad=uv*vec2(4.,4.); vEdge=edge;');
       s.uniforms.tLeaves = { value: tex('litter.jpg') };
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vRoad; varying vec2 vEdge; uniform sampler2D tLeaves;')
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vRoad; varying vec3 vEdge; uniform sampler2D tLeaves;')
         .replace('#include <map_fragment>', /* glsl */ `#include <map_fragment>
           { // vRoad: metres across (0 = centre) and along
-            float x=vRoad.x, y=vRoad.y, aa=fwidth(x)*.8+.004;
+            float x=vRoad.x, y=vRoad.y, aa=fwidth(x)*.8+.004, W=vEdge.z, far=abs(x)-W; // W: extra half width of Route 21
             float big=fbm(vec2(x*.35,y*.03));
             diffuseColor.rgb=mix(vec3(dot(diffuseColor.rgb,vec3(.33))),diffuseColor.rgb,.5)*mix(1.75,2.5,big)*vec3(1.09,1.02,.93); // sun-bleached grey
-            float track=exp(-pow((abs(x)-1.05)/.32,2.))+exp(-pow((abs(x)-2.75)/.32,2.));
+            float mid=W>1.6&&abs(x)>3.7?5.5:1.9, track=exp(-pow((abs(abs(x)-mid)-.85)/.32,2.));
             diffuseColor.rgb*=1.-.12*track;
             float cell=floor(y/23.); float ph=hash12(vec2(cell,3.)); // resurfaced patches
             if(ph>.72){ vec2 q=vec2(x-(hash12(vec2(cell,5.))-.5)*4.,mod(y,23.)-11.); vec2 r=vec2(.9+ph,2.+5.*hash12(vec2(cell,9.)));
@@ -56,17 +56,18 @@ export class RoadWorks {
             }
             float wear=smoothstep(.20,.55,fbm(vRoad*vec2(5.,2.6)))*.9;
             float yel=smoothstep(.055+aa,.055-aa,abs(abs(x)-.12));
-            float whi=smoothstep(.065+aa,.065-aa,abs(abs(x)-3.45));
+            float whi=smoothstep(.065+aa,.065-aa,abs(far-3.45));
+            if(W>1.6){ float dash=vEdge.x>6.?1.:smoothstep(4.05,3.95,mod(y,10.)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.62,.59),smoothstep(.055+aa,.055-aa,abs(abs(x)-3.72))*dash*wear); }
             float kind=mod(x<0.?vEdge.x:vEdge.y,8.); // 8 is added inside tunnels
             vec3 line=kind<.5?vec3(.62,.62,.59):kind<1.5?vec3(.50,.065,.06):kind<2.5?vec3(.62,.38,.045):vec3(.62,.62,.59);
-            if(kind>2.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.03,.16,.42),smoothstep(.065+aa,.065-aa,abs(abs(x)-3.31))*wear);
+            if(kind>2.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.03,.16,.42),smoothstep(.065+aa,.065-aa,abs(far-3.31))*wear);
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.36,.035),yel*wear);
             diffuseColor.rgb=mix(diffuseColor.rgb,line,whi*wear);
             // dust, then dry leaves drifted against the edges
-            float rim=smoothstep(3.5,4.3,abs(x));
+            float rim=smoothstep(3.5,4.3,far);
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.165,.115),rim*.55*fbm(vRoad*1.3));
             vec3 lv=texture2D(tLeaves,vRoad*.5).rgb; float drift=fbm(vRoad*vec2(.9,.22))+.35*fbm(vRoad*vec2(6.,5.));
-            float pile=smoothstep(.62,.80,drift+rim*.34-.10)*smoothstep(2.9,4.1,abs(x));
+            float pile=smoothstep(.62,.80,drift+rim*.34-.10)*smoothstep(2.9,4.1,far);
             diffuseColor.rgb=mix(diffuseColor.rgb,lv*vec3(1.75,1.35,.95),pile*smoothstep(.05,.11,lv.r));
           }`)
         .replace('#include <emissivemap_fragment>', 'if(vEdge.x>6.) totalEmissiveRadiance+=vec3(1.,.56,.21)*diffuseColor.rgb*(.55+.9*pow(max(0.,1.-abs(fract(vRoad.y/12.)-.5)*2.),2.));');
@@ -177,9 +178,9 @@ export class RoadWorks {
         for (const [k, [x, y]] of [[-0.18, 0.28], [0.02, 0.28], [0.2, 0], [0.02, -0.28], [-0.18, -0.28], [0, 0]].entries()) s[k ? 'lineTo' : 'moveTo'](x * d, y);
         put(new THREE.ShapeGeometry(s).translate(0, 1.55, 0.016), 0xf0b400);
       }
-      const poles = (r.id === 'ring' && i * r.step > 21000) || (r.id === 'home' && i * r.step < 1500);
+      const u = i * r.step, poles = (r.id === 'ring' && (u > 21000 || (u > 1960 && u < 3460) || (u > 11900 && u < 12480))) || (r.id === 'home' && u < 1500);
       if (side === 0 && poles && i % 11 === 0 && i + 11 < r.n && !tunnel(i) && !tunnel(i + 11)) {
-        const off = -(SHOULDER + 1.3), foot = (m) => { const [x, , z] = P(m, off, 0); return [x, this.land.height(x, z), z]; }, A = foot(i), B = foot(i + 11), turn = Math.atan2(-r.dz[i], r.dx[i]);
+        const off = -(SHOULDER + (u < 13000 && r.id === 'ring' ? 0.45 : 1.3)), foot = (m) => { const [x, , z] = P(m, off, 0); return [x, this.land.height(x, z), z]; }, A = foot(i), B = foot(i + 11), turn = Math.atan2(-r.dz[i], r.dx[i]);
         paint(new THREE.CylinderGeometry(0.11, 0.17, 10, 9).translate(A[0], A[1] + 4.6, A[2]), 0x8f8c84);
         paint(new THREE.BoxGeometry(0.1, 0.1, 1.9).rotateY(-turn * -1).translate(A[0], A[1] + 9.1, A[2]), 0x6d6f6d);
         for (const [d, h] of [[-0.8, 9.25], [0, 9.7], [0.8, 9.25], [0.1, 7.2]]) {
@@ -195,14 +196,15 @@ export class RoadWorks {
   }
   #piece(r, a) {
     const land = this.land, g = new THREE.Group(), b = Math.min(a + PIECE, r.n - 1);
-    const P = (i, o, y) => [r.x[i] - r.dz[i] * o, y, r.z[i] + r.dx[i] * o];
+    const W = (i, o) => o + Math.sign(o) * r.wide[i] * Math.min(1, Math.abs(o) / HALF); // everything from the kerb outward moves out on Route 21
+    const P = (i, o, y) => { o = W(i, o); return [r.x[i] - r.dz[i] * o, y, r.z[i] + r.dx[i] * o]; };
     const idx = Array.from({ length: b - a + 1 }, (_, k) => a + k);
     const inRun = (runs, i) => runs.some(([p, q]) => i >= p && i <= q);
     const add = (geo, mat, cast = false) => { const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.castShadow = cast; g.add(m); return m; };
 
     const cols = [-HALF, -2.2, 0, 2.2, HALF];
-    add(strip(idx.map((i) => cols.map((o) => P(i, o, r.y[i] + 0.05 * (1 - Math.abs(o) / HALF)))), (j, i) => [cols[i] / 4, ((a + j) * r.step) / 4]), this.road)
-      .geometry.setAttribute('edge', new THREE.Float32BufferAttribute(idx.flatMap((i) => { const l = zone(r.id, i * r.step).lines; const t = inRun(r.tunnels, i) ? 8 : 0; return cols.flatMap(() => [...l].map((c) => 'wryb'.indexOf(c) + t)); }), 2));
+    add(strip(idx.map((i) => cols.map((o) => P(i, o, r.y[i] + 0.05 * (1 - Math.abs(o) / HALF)))), (j, i) => [W(a + j, cols[i]) / 4, ((a + j) * r.step) / 4]), this.road)
+      .geometry.setAttribute('edge', new THREE.Float32BufferAttribute(idx.flatMap((i) => { const l = zone(r.id, i * r.step).lines; const t = inRun(r.tunnels, i) ? 8 : 0; return cols.flatMap(() => [...[...l].map((c) => 'wryb'.indexOf(c) + t), r.wide[i]]); }), 3));
 
     for (const side of [0, 1]) {
       const q = side ? 1 : -1;
@@ -213,7 +215,7 @@ export class RoadWorks {
         const row = [], hidden = inRun(r.tunnels, i);
         off.forEach((o, k) => {
           if (k === 3) o += 0.17 * r.wall[side][i]; // walls lean into the hill
-          const x = r.x[i] - r.dz[i] * q * o, z = r.z[i] + r.dx[i] * q * o;
+          const x = r.x[i] - r.dz[i] * q * (o + r.wide[i]), z = r.z[i] + r.dx[i] * q * (o + r.wide[i]);
           let y;
           if (k < 3) y = r.y[i] - (k ? 0.1 : 0.02);
           else if (k === 3) y = r.y[i] - 0.1 + r.wall[side][i];
@@ -272,19 +274,24 @@ export class RoadWorks {
     for (const [p, q] of r.tunnels) {
       const run = idx.filter((i) => i >= p && i <= q);
       const arc = []; // half ellipse on short side walls
-      const w = SHOULDER + 0.35;
-      arc.push([-HALF + 0.02, -0.15], [-HALF - 0.02, 0.17], [-w, 0.17], [-w, 2.4]); // raised walkway, then the wall
+      const twin = r.wide[p] > 1, w = twin ? 4.25 : SHOULDER + 0.35, bores = twin ? [-4.5, 4.5] : [0]; // Route 21 has a bore for each direction
+      arc.push([-w + 1.08, -0.15], [-w + 1.04, 0.17], [-w, 0.17], [-w, 2.4]); // raised walkway, then the wall
       for (let k = 1; k < 12; k++) { const t = Math.PI * (1 - k / 12); arc.push([Math.cos(t) * w, 2.4 + Math.sin(t) * 3.6]); }
-      arc.push([w, 2.4], [w, 0.17], [HALF + 0.02, 0.17], [HALF - 0.02, -0.15]);
-      if (run.length > 1) {
-        const m = add(strip(run.map((i) => arc.map(([o, y]) => P(i, o, r.y[i] + y))), (j, c) => [(c - 2) * 0.35, (run[j] * r.step) / 4]), this.inner[r.id === 'ring' ? 1 : 0]);
+      arc.push([w, 2.4], [w, 0.17], [w - 1.04, 0.17], [w - 1.08, -0.15]);
+      if (run.length > 1) for (const c0 of bores) {
+        const Q = (i, o, y) => [r.x[i] - r.dz[i] * o, y, r.z[i] + r.dx[i] * o];
+        const m = add(strip(run.map((i) => arc.map(([o, y]) => Q(i, c0 + (twin && o * c0 < 0 && Math.abs(o) < w - 0.5 ? Math.sign(o) * (w - 0.45) : o), r.y[i] + y))), (j, c) => [(c - 2) * 0.35, (run[j] * r.step) / 4]), this.inner[r.id === 'ring' ? 1 : 0]);
         m.receiveShadow = false;
       }
       for (const [i, out] of [[p, -1], [q, 1]]) if (i >= a && i < b) {
         const sh = new THREE.Shape();
-        sh.moveTo(-10, -1.5); sh.lineTo(-10, 8.2); sh.lineTo(10, 8.2); sh.lineTo(10, -1.5); sh.lineTo(w, -1.5);
-        for (let k = 0; k <= 14; k++) { const t = Math.PI * k / 14; sh.lineTo(Math.cos(t) * w, 2.4 + Math.sin(t) * 3.6); }
-        sh.lineTo(-w, -1.5);
+        const e = twin ? 15 : 10;
+        sh.moveTo(-e, -1.5); sh.lineTo(-e, 8.2); sh.lineTo(e, 8.2); sh.lineTo(e, -1.5);
+        for (const c0 of [...bores].reverse()) {
+          sh.lineTo(c0 + w, -1.5);
+          for (let k = 0; k <= 14; k++) { const t = Math.PI * k / 14; sh.lineTo(c0 + Math.cos(t) * w, 2.4 + Math.sin(t) * 3.6); }
+          sh.lineTo(c0 - w, -1.5);
+        }
         const face = new THREE.ExtrudeGeometry(sh, { depth: 1.2, bevelEnabled: false });
         const uv = face.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) / 4, uv.getY(k) / 4);
         const m = add(face, this.wall, true);

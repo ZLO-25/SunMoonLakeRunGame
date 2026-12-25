@@ -57,6 +57,11 @@ export class Body {
     this.kcal = 0;
     this.taken = {};
     this.events = [];
+    this.cheat = { pace: 0, tireless: false }; // seconds per kilometre (0 = run honestly), and a body that never tires
+  }
+  #refresh() {
+    this.gly = Math.max(this.gly, GLYCOGEN * 0.9); this.loss = Math.min(this.loss, 0); this.na = Math.min(this.na, 0);
+    this.legs = 0; this.heat = Math.min(this.heat, 0.6); this.reserve = 1; this.cramp = 0; this.pause = 0; this.blown = false;
   }
   /** Fraction of fresh speed the body can give right now. */
   get capacity() {
@@ -87,6 +92,14 @@ export class Body {
 
   step(dt, effort, grade, temp) {
     this.t += dt;
+    if (this.cheat.tireless || this.cheat.pace) this.#refresh();
+    if (this.cheat.pace) {
+      this.v += (1000 / this.cheat.pace - this.v) * (1 - Math.exp(-dt / 0.8));
+      this.s += this.v * dt;
+      this.hr += (150 - this.hr) * (1 - Math.exp(-dt / 25));
+      this.kcal += (this.v * dt * COST * MASS) / 4184;
+      return;
+    }
     let e = clamp(effort, 0, 1.2);
     if (e > 0.93) this.reserve = Math.max(0, this.reserve - 0.04 * (e - 0.93) ** 1.8 * dt); // an hour at threshold, minutes above
     else this.reserve = Math.min(1, this.reserve + ((0.93 - e) * dt) / 700);

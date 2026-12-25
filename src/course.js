@@ -3,9 +3,10 @@
 //   spur  Toushe > Wudeng > turnaround on Route 21 (run out and back)
 //   home  Toushe > Shuishe tunnel > Xiangshan
 // The 29K lake loop is ring + home; the full marathon adds the spur, out and back.
-import { clamp, lerp } from './util.js';
+import { clamp, lerp, smooth } from './util.js';
 
-export const HALF = 4.3; // paved half width, metres
+export const HALF = 4.3; // paved half width of the lake road, metres
+const FOUR = 3.3; // Route 21 has two lanes each way: this much more on either side
 
 export class Road {
   constructor(id, r) {
@@ -29,6 +30,7 @@ export class Road {
       this.dx[i] = x / l;
       this.dz[i] = z / l;
     }
+    this.wide = Float32Array.from({ length: r.n }, (_, i) => (id === 'ring' ? 0 : FOUR * smooth(0, 70, i * this.step) * (id === 'home' ? smooth(0, 90, r.len - i * this.step) : 1)));
     this.tunnels = r.tunnels;
     this.bridges = r.bridges;
   }
@@ -45,6 +47,8 @@ export class Road {
     out.grade = (this.y[i + 1] - this.y[i]) / this.step;
     return out;
   }
+  /** Extra half width here, 0 on the lake road. */
+  extra(u) { return this.wide[Math.round(clamp(u / this.step, 0, this.n - 1))]; }
   inTunnel(u, pad = 0) {
     const i = u / this.step;
     return this.tunnels.some(([a, b]) => i >= a - pad / this.step && i <= b + pad / this.step);
@@ -74,6 +78,18 @@ export class Course {
   }
   get loop() { return this.race === 'loop'; }
   get total() { return this.loop ? this.total29 : this.full; }
+  /** Height, slope and climbing of the chosen race, every 20 m: what the chart draws. */
+  get relief() {
+    const key = this.loop ? 'relief29' : 'relief42';
+    if (this[key]) return this[key];
+    const n = Math.floor(this.total / 20) + 1, y = new Float32Array(n), up = new Float32Array(n);
+    for (let i = 0; i < n; i++) { y[i] = this.pose(i * 20).y; if (i) up[i] = up[i - 1] + Math.max(0, y[i] - y[i - 1]); }
+    let hi = 0, lo = 0;
+    y.forEach((v, i) => { if (v > y[hi]) hi = i; if (v < y[lo]) lo = i; });
+    return (this[key] = { step: 20, n, y, up, hi, lo, gain: up[n - 1] });
+  }
+  /** Average slope between two distances. */
+  slope(a, b) { a = Math.max(0, a); b = Math.min(this.total, b); return b > a ? (this.pose(b).y - this.pose(a).y) / (b - a) : 0; }
   get eq() { return this.loop ? this.eq29 : this.eq42; }
   locate(s) { return this.loop ? this.locate29(s) : this.locate42(s); }
   locate42(s) {
@@ -87,9 +103,11 @@ export class Course {
     const d = clamp(s, 0, this.total29) / this.scale, { ring, home } = this.roads;
     return d < ring.len ? { road: ring, u: d, dir: 1, span: 0 } : { road: home, u: d - ring.len, dir: 1, span: 3 };
   }
-  /** World pose on the course; lane is metres to the runner's right of the centre line. */
+  /** World pose on the course; lane is metres to the runner's right of the centre line. On Route 21 the race has the
+      right-hand carriageway to itself, so lanes shift over to it, and what stands beside the road moves out with the kerb. */
   pose(s, lane = 0, out = {}, loc = this.locate(s)) {
-    loc.road.at(loc.u, lane * loc.dir, out);
+    const w = loc.road.extra(loc.u);
+    loc.road.at(loc.u, (lane >= -4.05 ? lane + w : lane - w) * loc.dir, out);
     out.dx *= loc.dir; out.dz *= loc.dir; out.grade *= loc.dir;
     out.heading = Math.atan2(-out.dx, -out.dz);
     out.loc = loc;
