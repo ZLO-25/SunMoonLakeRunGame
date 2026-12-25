@@ -11,8 +11,8 @@ const stride = (v) => (v < 0.4 ? 'stand' : v < 1.9 ? 'walk' : v < 2.9 ? 'jog' : 
 export class Game {
   constructor(world, hud, sound) {
     this.world = world; this.hud = hud; this.sound = sound; this.course = world.course;
-    this.mode = 'menu'; this.beat = 0; this.scenic = true; this.first = false; this.paused = false;
-    this.yaw = 0; this.pitch = 0; this.real = 0; this.phase = 0; this.lane = this.wantLane = 1.6;
+    this.mode = 'menu'; this.beat = 0; this.scenic = true; this.first = true; this.paused = false;
+    this.bob = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.2 : 0.75; this.yaw = 0; this.pitch = 0; this.real = 0; this.phase = 0; this.lane = this.wantLane = 1.6;
     this.keys = new Set();
     this.pos = new THREE.Vector3();
     this.choose('loop');
@@ -51,10 +51,12 @@ export class Game {
       if (this.mode !== 'race') return;
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(k)) e.preventDefault();
-      this.keys.add(k);
+      this.keys.add(k); this.stirred = this.real;
       if (e.repeat) return;
       if (k === ' ') this.paused = !this.paused;
       if (k === 'c') this.first = !this.first;
+      if (k === 'n') this.skip();
+      if (k === 'v') { this.bob = this.bob > 0.5 ? 0.2 : 0.75; this.hud.say(this.bob > 0.5 ? '頭部晃動：像真的在跑' : '頭部晃動：少，比較不會暈'); }
       if (k === 'h') document.body.classList.toggle('bare');
       if (k === 'g') this.gel();
       if (k === 'm') this.sound.on = !this.sound.on;
@@ -66,6 +68,7 @@ export class Game {
     addEventListener('blur', () => this.keys.clear());
     let drag = null;
     view.addEventListener('pointerdown', (e) => { drag = [e.clientX, e.clientY]; view.setPointerCapture(e.pointerId); });
+    addEventListener('pointermove', () => (this.stirred = this.real));
     view.addEventListener('pointermove', (e) => {
       if (!drag) return;
       this.yaw += (drag[0] - e.clientX) * 0.005; this.pitch = clamp(this.pitch + (drag[1] - e.clientY) * 0.003, -0.7, 0.9);
@@ -87,6 +90,35 @@ export class Game {
     this.hud.say('吃下一包能量膠，大約 20 分鐘內慢慢吸收');
   }
   leave() { this.left = this.table; this.table = null; this.body.pause = Math.min(this.body.pause, 6); }
+  /** Run on to just before the next sight. The body still pays for every metre, and eats at the tables on the way. */
+  skip() {
+    if (this.mode !== 'race' || this.skipping) return;
+    const km = this.body.s / 1000, v = this.race.sights.find((q) => q.km * 1000 - 240 > this.body.s + 150), end = this.race.total;
+    if (!v && end - this.body.s < 700) return;
+    this.skipping = true;
+    this.hud.blink(`跑向${v ? v.name : '終點'}，還有 ${((v ? v.km : end / 1000) - km).toFixed(1)} 公里`, () => { this.#fastForward(v ? v.km * 1000 - 240 : end - 500); this.skipping = false; });
+  }
+  #fastForward(to) {
+    const b = this.body;
+    this.count = 0; this.paused = false;
+    let fed = null, over = false;
+    while (b.s < to && !over) {
+      b.step(0.5, this.effort, this.course.grade(b.s), airTemp(this.race.start + b.t / 3600));
+      over = this.#marks();
+      if (this.table && this.table !== fed) {
+        fed = this.table;
+        const want = this.advice(), good = { water: (f) => f.ml > 60, carb: (f) => f.carb > 12, na: (f) => f.na > 150, cool: (f) => f.cool };
+        for (const id of new Set(['water', ...want.map((w) => fed.items.find((i) => good[w](ITEMS[i]))).filter(Boolean)])) { b.take(id); this.here[id] = 1; }
+        b.pause = Math.min(b.pause, 25);
+      }
+      if (this.gels && b.gly < 190 && b.gut.carb < 6) { this.gels--; b.take('gel'); }
+    }
+    b.events.length = 0;
+    if (over) return;
+    this.head = undefined; this.yaw = this.pitch = 0; this.lane = this.wantLane = 1.6;
+    this.hud.n.sight.style.opacity = 0;
+    this.draw(true);
+  }
   advice() {
     const b = this.body, out = [];
     if (b.dry > 0.012 && b.gut.ml < 450) out.push('water');
@@ -190,7 +222,7 @@ export class Game {
       c.pose(s, lane, q, loc);
       let d = Math.hypot(q.x - me.x, q.z - me.z);
       if (d < 1.3) { lane += (lane >= this.lane ? 1 : -1) * (1.3 - d); c.pose(s, lane, q, loc); }
-      if (Math.hypot(q.x - eye.x, q.z - eye.z) < 3.1) continue; // never fill the lens
+      if (Math.hypot(q.x - eye.x, q.z - eye.z) < (this.first ? 0.8 : 3.1)) continue; // never fill the lens
       const slow = p.T > (p.half ? 4.2 : 6.1) * 3600 && q.grade > 0.03;
       out.push({ id: p.id, x: q.x, y: q.y + 0.03, z: q.z, heading: q.heading, clip: t < p.start ? 'stand' : slow ? 'walk' : stride(p.v ?? 2.8), phase: p.ph + this.beat * (slow ? 0.8 : p.cad / 2.8), d });
     }
@@ -198,19 +230,27 @@ export class Game {
       const d = Math.hypot(w.x - me.x, w.z - me.z);
       if (d < 160) out.push({ ...w, d, phase: w.ph + this.real * w.rate });
     }
-    return out.sort((a, b) => a.d - b.d);
+    out.sort((a, b) => a.d - b.d);
+    this.mates = out.findIndex((p) => p.d > 7);
+    return out;
   }
   place() { // put runner and camera
     const w = this.world, cam = w.camera, s = this.body?.s ?? 2, p = this.course.pose(s, this.lane);
     this.pos.set(p.x, p.y, p.z);
     this.grade = p.grade;
-    const run = this.mode === 'race' && this.body.v > 0.3, bob = run ? Math.abs(Math.sin(this.beat * Math.PI * 2)) * 0.035 : 0;
+    const run = this.mode === 'race' && this.body.v > 0.3, clip = stride(this.body?.v ?? 0), phase = run ? this.beat : this.real * 0.3;
+    this.stance = { clip, phase };
+    w.lens(this.first);
     cam.rotation.order = 'YXZ';
     if (this.first) {
-      cam.position.set(p.x, p.y + 1.62 + bob, p.z);
       const a = this.course.pose(Math.min(s + 9, this.course.total), this.lane);
       this.head = turn(this.head ?? p.heading, Math.atan2(-(a.x - p.x) || -p.dx, -(a.z - p.z) || -p.dz), 0.12);
-      cam.rotation.set(this.pitch - 0.02 + Math.atan(p.grade) * 0.6, this.head + this.yaw, 0);
+      // the head moves as it did in the motion capture; the neck holds the gaze steady, all but a trace
+      const e = w.crowd.eyes(ME[this.runner ?? 'm'].who, clip, phase, this.e ??= [0, 0, 0]), hx = Math.cos(this.head), hz = -Math.sin(this.head), k = this.bob;
+      const side = e[0] * k, up = 1.6 + (e[1] - 1.6) * (0.35 + 0.65 * k), out = 0.1 + (e[2] - 0.1) * 0.5;
+      cam.position.set(p.x + hx * side + hz * out, p.y + 0.03 + up, p.z + hz * side - hx * out);
+      const step = Math.sin(phase * Math.PI * 4), sway = Math.sin(phase * Math.PI * 2), a1 = run ? k * clamp(this.body.v / 3, 0.4, 1.2) : 0;
+      cam.rotation.set(this.pitch - 0.075 + Math.atan(p.grade) * 0.75 + step * 0.0045 * a1, this.head + this.yaw + sway * 0.004 * a1, sway * 0.0075 * a1);
     } else {
       // trail along the course itself, so the camera never cuts through a hillside
       const back = this.course.pose(Math.max(0, s - 5.2), this.lane * 0.75 - 0.7), k = s < 5.2 ? 5.2 - s : 0;
@@ -234,9 +274,9 @@ export class Game {
     this.place();
     if (settle) w.settle(this.pos.x, this.pos.z); else w.stream(this.pos.x, this.pos.z);
     const crowd = this.people();
-    if (this.mode !== 'done' && !this.first) {
+    if (this.mode !== 'done') {
       const p = this.course.pose(this.body?.s ?? 2, this.lane), v = this.body?.v ?? 0;
-      crowd.unshift({ id: 'me', look: ME[this.runner ?? 'm'], x: p.x, y: p.y + 0.03, z: p.z, heading: p.heading, clip: stride(v), phase: v < 0.4 ? this.real * 0.3 : this.beat, d: 0 });
+      crowd.unshift({ id: 'me', look: ME[this.runner ?? 'm'], x: p.x, y: p.y + 0.03, z: p.z, heading: p.heading, ...this.stance, d: 0, eyes: this.first });
     }
     w.ring.visible = this.mode === 'race' && !this.first;
     w.ring.position.set(this.pos.x, this.pos.y + 0.09, this.pos.z);
@@ -267,10 +307,15 @@ export class Game {
       // feet keep a human rhythm even when the clock is fast
       const v = this.body.v, cad = v > 0.3 ? clamp(1.05 + v * 0.13, 1, 1.75) * (v < 2 ? 0.8 : 1) : 0, before = this.beat;
       this.beat += real * cad;
-      if (Math.floor(before * 2) !== Math.floor(this.beat * 2)) { this.sound.step(clamp(v / 4, 0.4, 1)); if (Math.floor(this.beat * 2) % 4 === 0) this.sound.breath(clamp((this.effort - 0.5) * 2, 0.2, 1.2), Math.floor(this.beat * 2) % 8 === 0); }
+      const off = this.world.crowd.footfall(ME[this.runner].who, stride(v)), k = Math.floor((this.beat - off) * 2);
+      if (Math.floor((before - off) * 2) !== k) {
+        this.sound.step(clamp(v / 3.2, 0.4, 1), k % 2 ? 1 : -1);
+        if (k % 2 === 0) this.sound.breath(clamp((this.effort - 0.45) * 2 + this.grade * 4, 0.25, 1.3), k % 4 === 0); // two steps in, two steps out
+      }
       if (!this.drag && this.real - (this.looked ?? -9) > 2.5) { this.yaw *= Math.exp(-real * 1.8); this.pitch *= Math.exp(-real * 1.8); }
     } else if (this.mode === 'menu') { this.preview(false); return; }
     this.draw();
+    document.body.classList.toggle('calm', this.first && this.mode === 'race' && !this.paused && !this.table && this.real - (this.stirred ?? 0) > 5);
     if (this.mode === 'race') this.#show(real);
   }
   #show(real) {
@@ -283,7 +328,7 @@ export class Game {
     this.hud.update({ body: b, effort: this.effort, grade: this.grade, gels: this.gels, speed: this.speed, scenic: this.scenic, sound: this.sound.on, paused: this.paused, rank: this.rank, avg,
       eta: b.s > 300 ? b.t + (eq.at(-1) - done) / (done / b.t) : b.goal, cut: this.race.cutoffs.find((c) => c.km > km), x: this.pos.x, z: this.pos.z });
     this.hud.station(this.table, this.table ? this.advice() : [], this.here);
-    this.sound.ambient(this.world.land.coverAt(this.pos.x, this.pos.z, 0) * 0.6 + 0.4, this.table || b.s < 200 || b.s > this.race.total - 300 ? 1 : 0.12, b.v / 4);
+    this.sound.ambient(this.world.land.coverAt(this.pos.x, this.pos.z, 0) * 0.6 + 0.4, this.table || b.s < 200 || b.s > this.race.total - 300 ? 1 : 0.12, b.v / 4, { near: this.mates, tunnel: this.course.locate(b.s).road.inTunnel(this.course.locate(b.s).u, 0) });
   }
   loop() {
     let last = performance.now(), slow = 0;

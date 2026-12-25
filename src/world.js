@@ -1,12 +1,12 @@
 // Everything you can see, wired together. The game tells it where the runner is and what time it is.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { BASE, MAP, U, bytes, read } from './core.js';
 import { Course } from './course.js';
 import { Crowd, loadRunner } from './crowd.js';
+import { Eye, Print } from './eye.js';
 import { Forest, loadTrees } from './forest.js';
 import { Land } from './land.js';
 import { Places, loadLandmarks } from './places.js';
@@ -59,8 +59,7 @@ export class World {
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }));
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
-    r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.12;
+    r.toneMapping = THREE.NoToneMapping; // eye.js does it, last
     r.info.autoReset = false;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.25, 40000);
@@ -120,14 +119,24 @@ export class World {
     this.renderer.setPixelRatio(px);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    this.camera.fov = w < h ? 74 : 60;
+    this.camera.fov = w < h ? 78 : this.first ? 68 : 60;
+    this.camera.near = this.first ? 0.12 : 0.25;
     this.camera.setViewOffset(w, h, 0, Math.round(h * 0.085), w, h); // keep the runner clear of the dashboard
     this.composer?.dispose();
     const rt = new THREE.WebGLRenderTarget(w * px, h * px, { type: THREE.HalfFloatType, samples: this.q.msaa });
     this.composer = new EffectComposer(this.renderer, rt);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    if (this.q.bloom) this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(w / 2, h / 2), 0.09, 0.6, 1.25));
-    this.composer.addPass(new OutputPass());
+    if (this.q.bloom) this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(w / 2, h / 2), 0.07, 0.6, 1.6));
+    this.eye = Object.assign(new Eye(this.renderer), { value: this.eye?.value ?? 1, goal: this.eye?.goal ?? 1 });
+    this.print = new Print();
+    this.composer.addPass(this.eye);
+    this.composer.addPass(this.print);
+  }
+  /** Seen through the runner's own eyes, or from behind. */
+  lens(first) {
+    if (this.first === first) return;
+    this.first = first;
+    this.resize();
   }
   /** Morning mist burns off between 06:30 and 09:30. */
   weather(hours) { return { mist: 1 - smooth(6.6, 9.6, hours), cloud: 0.25 + 0.45 * smooth(9, 13, hours) }; }
@@ -150,9 +159,14 @@ export class World {
     U.uCam.value.copy(this.camera.position);
     U.uMist.value.x = Math.min(747, this.camera.position.y - 4); // valleys below the lake hold their own mist
     this.sky.follow(this.camera.position, focus);
+    this.eye.sync = this.still || !this.seen;
+    this.print.u.exposure.value = this.eye.step(Math.min(0.1, Math.max(0, real - (this.seen ?? real)))) * 1.0;
+    this.print.u.time.value = real;
+    this.seen = real;
     this.renderer.info.reset();
     if (this.camera.position.y - this.data.lake < 260 && this.nearLake()) this.lake.reflect(this.camera);
     this.composer.render();
+    if (this.eye.sync) { this.print.u.exposure.value = this.eye.value; this.composer.render(); }
   }
   nearLake() {
     const p = this.camera.position;

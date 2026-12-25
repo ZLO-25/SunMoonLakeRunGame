@@ -20,6 +20,7 @@ from PIL import Image, ImageFilter
 from scipy.spatial import cKDTree
 
 import mh
+import people_light
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT, TEX = ROOT / "public/assets", ROOT / "public/tex/people"
@@ -588,6 +589,7 @@ def main():
     (OUT / "people.bin").write_bytes(blob)
     (OUT / "people.json").write_text(json.dumps(meta))
     print("bytes", len(blob), "clips", clips)
+    people_light.main()
     if "--no-textures" not in sys.argv:
         textures()
 

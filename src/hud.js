@@ -39,14 +39,14 @@ export class Hud {
       return f;
     };
     const loop = state.race !== 'full';
-    const keys = [['↑ ↓', '加減強度'], ['← →', '左右移動'], ['1–9', '補給站拿東西'], ['G', '吃自己帶的能量膠'], ['Z X', '減慢、加快時間'], ['C', '切換視角'], ['H', '只看風景，收起介面'], ['空白鍵', '暫停'], ['拖曳滑鼠', '四處看風景']];
+    const keys = [['↑ ↓', '加減強度'], ['← →', '左右移動'], ['1–9', '補給站拿東西'], ['G', '吃自己帶的能量膠'], ['Z X', '減慢、加快時間'], ['N', '跳到下一個景點'], ['C', '切換第一人稱、第三人稱'], ['V', '頭部晃動多或少'], ['H', '只看風景，收起介面'], ['空白鍵', '暫停'], ['拖曳滑鼠', '四處看風景']];
     this.root.append(this.sheet = el('section', { className: 'sheet', id: 'menu' }, el('div', { className: 'in' },
       el('h1', { text: loop ? '日月潭 29 公里環湖' : '日月潭全程馬拉松' }),
       el('p', { text: loop ? '11 月的清晨 06:35 從向山起跑，繞湖一圈，沿路看湖景、文武廟、慈恩塔與頭社盆地，11:05 前回到終點。你控制「強度」，速度由坡度和身體狀況決定。' : '42.195 公里，06:30 從向山起跑，先環湖，再下到水里折返，13:00 關門。你控制「強度」，速度由坡度和身體狀況決定。' }),
       group('跑哪一組', 'race', [['loop', '29 公里環湖', '繞湖一圈，風景最多'], ['full', '全馬 42.195 公里', '環湖後再折返水里方向']]),
       group('你的跑者', 'runner', [['m', '男跑者'], ['f', '女跑者']]),
       group('你是哪種跑者', 'level', Object.entries(LEVELS).map(([k, l]) => [k, l.name, `目標 ${clock(loop ? l.loop : l.goal).slice(0, 4)}，${l.note}`])),
-      group('時間流速', 'speed', [[1, '真實時間', '跑滿好幾小時'], [5, '5 倍', loop ? '約 45 分鐘，適合看風景' : '約 1 小時 10 分'], [12, '12 倍', loop ? '約 20 分鐘' : '約 30 分鐘'], [30, '30 倍', loop ? '約 10 分鐘' : '約 15 分鐘']]),
+      group('時間流速', 'speed', [[1, '真實速度', '最像真的在跑，按 N 跳到下一個景點'], [5, '5 倍', loop ? '約 45 分鐘跑完' : '約 1 小時 10 分'], [12, '12 倍', loop ? '約 20 分鐘' : '約 30 分鐘'], [30, '30 倍', loop ? '約 10 分鐘' : '約 15 分鐘']]),
       group('畫質', 'quality', [['low', '低'], ['mid', '中'], ['high', '高']]),
       el('button', { className: 'cta', type: 'button', text: '站上起跑線', onclick: (e) => this.act.start(e.currentTarget) }),
       el('div', { className: 'keys' }, ...keys.map(([k, t]) => el('span', {}, el('kbd', { text: k }), t))),
@@ -64,12 +64,14 @@ export class Hud {
       el('div', { id: 'tools' },
         $.speeds = el('div', { className: 'row' }, ...[1, 5, 12, 30].map((v) => el('button', { type: 'button', text: `${v}×`, title: `時間 ${v} 倍`, onclick: () => this.act.speed(v) }))),
         el('div', { className: 'row' },
+          el('button', { type: 'button', text: '下一個景點', title: '快轉到下一個景點前，途中自動補給 (N)', onclick: () => this.act.skip() }),
           $.scenic = el('button', { type: 'button', text: '景點慢行', title: '接近景點和補給站時自動放慢時間', onclick: () => this.act.scenic() }),
           el('button', { type: 'button', text: '視角', title: '第三人稱／第一人稱 (C)', onclick: () => this.act.camera() }),
           $.sound = el('button', { type: 'button', text: '聲音', onclick: () => this.act.sound() }),
           $.pause = el('button', { type: 'button', text: '暫停', onclick: () => this.act.pause() }))),
       $.sight = el('div', { id: 'sight', className: 'panel' }, $.sightName = el('strong'), $.sightText = el('span')),
       $.say = el('div', { id: 'say', className: 'panel', role: 'status' }),
+      $.mini = el('div', { id: 'mini', className: 'num' }),
       $.map = el('canvas', { id: 'map', width: 380, height: 460 }),
       $.station = el('div', { id: 'station', className: 'panel' }),
       el('div', { id: 'pads' }, el('button', { type: 'button', text: '←', onclick: () => this.act.side(-1) }), el('button', { type: 'button', text: '→', onclick: () => this.act.side(1) })),
@@ -104,6 +106,7 @@ export class Hud {
     const slope = g.grade * 100;
     $.sub.textContent = `強度 ${Math.round(g.effort * 100)}%　心率 ${Math.round(b.hr)}　${slope > 0.7 ? '上坡' : slope < -0.7 ? '下坡' : '平路'} ${Math.abs(slope).toFixed(1)}%`;
     if (document.activeElement !== $.effort || Math.abs($.effort.value / 100 - g.effort) > 0.011) $.effort.value = Math.round(g.effort * 100);
+    $.mini.textContent = `${pace(b.v)} 分/公里　${km.toFixed(2)} 公里　心率 ${Math.round(b.hr)}`;
     this.#gauge('gly', b.gly / GLYCOGEN, `${Math.round(b.gly)} 克`, 0.4, 0.16);
     this.#gauge('water', 1 - b.dry / 0.05, `${b.loss >= 0.05 ? '−' : ''}${Math.abs(b.loss).toFixed(1)} 升`, 0.6, 0.4);
     this.#gauge('salt', 1 - b.na / 4, b.na > 2.4 ? '偏低' : b.na > 1.5 ? '普通' : '足夠', 0.6, 0.4);
@@ -122,6 +125,13 @@ export class Hud {
     const n = this.n.say;
     n.textContent = text; n.className = 'panel' + (bad ? ' bad' : ''); n.style.opacity = 1;
     clearTimeout(this.sayT); this.sayT = setTimeout(() => (n.style.opacity = 0), 4200);
+  }
+  /** Eyes shut for a moment while the clock runs on; `work` happens in the dark. */
+  blink(text, work) {
+    const n = el('div', { id: 'veil' }, el('span', { text }));
+    this.root.append(n);
+    requestAnimationFrame(() => (n.style.opacity = 1));
+    setTimeout(() => { try { work(); } finally { n.style.opacity = 0; setTimeout(() => n.remove(), 700); } }, 420);
   }
   sight(v) {
     this.n.sightName.textContent = v.name; this.n.sightText.textContent = v.text; this.n.sight.style.opacity = 1;

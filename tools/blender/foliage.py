@@ -18,12 +18,13 @@ from scipy.sparse.csgraph import connected_components
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC, WORK, OUT = ROOT / "tools/.cache/polyhaven", ROOT / "tools/.cache/foliage", ROOT / "public/tex"
-CELL, GRID = 768, 4
+CELL, GRID, ROWS = 768, 4, 5
 CELLS = ["broad", "broad2", "bamboo", "needle", "larch", "palm", "fern", "silver",
-         "broadB", "broad2B", "shrub", "crofton", "grass", "weed", "larchgreen", "leafy"]
+         "broadB", "broad2B", "shrub", "crofton", "grass", "weed", "larchgreen", "leafy",
+         "taro", "herb", "frond", "vine"]
 TEXTURE_LIGHT = np.array([1.0, 1.04, .86])
 LEAFY = {"broad", "broadB", "broad2", "broad2B", "leafy"}
-TEXTURE = {"fern": "fern_02", "shrub": "shrub_02", "grass": "grass_medium_01", "weed": "weed_plant_02"}
+TEXTURE = {"fern": "fern_02", "shrub": "shrub_02", "grass": "grass_medium_01", "weed": "weed_plant_02", "herb": "anthurium_botany_01"}
 
 
 def reset():
@@ -334,6 +335,86 @@ def silver():
     model("silver", parts, (0, 0, 1.03))
 
 
+def frond():
+    """A metre of forked scrambling fern, the kind that hangs over every cut bank."""
+    r = np.random.default_rng(21)
+    parts = []
+    axis = lambda t: np.stack([.03 * np.sin(t * 5), -.12 * t ** 2, t], 1)
+    n = 30
+    for s in (-1, 1):
+        u = np.linspace(.10, .985, n) + (.012 if s > 0 else 0)
+        root = axis(u)
+        L = .44 * np.sin(np.clip(u * .93 + .10, 0, 1) * math.pi) ** .7 + .02
+        a = np.radians(74 - 30 * u + r.normal(0, 3, n))
+        d = np.stack([s * np.sin(a), r.normal(-.10, .10, n), np.cos(a)], 1)
+        for q, e, w in zip(root, d, L):
+            m = max(5, int(w / .0105))
+            v = (np.arange(m) + .5) / m
+            p = q + e * w * v[:, None] + np.array([0, 0, -.10 * w]) * v[:, None] ** 2
+            base = tint(r, 1, (.075, .15, .025), (.15, .22, .04), .10)
+            for t in (-1, 1):  # comb of narrow lobes
+                side = np.cross(e, [0, -1., 0]) * t
+                ln = .034 * np.sin(np.clip(v * .9 + .14, 0, 1) * math.pi) ** .6 + .004
+                P, k = blades(p, p + (side * .95 + e * .35 + r.normal(0, .06, (m, 3))) * ln[:, None], np.tile([0, -1., .1], (m, 1)), np.full(m, .0098), 1, taper=(1, .55))
+                parts.append((P, np.tile(base * (1 + r.normal(0, .08, (m, 1))), (k, 1))))
+            S, _ = blades(q[None], (q + e * w * .97)[None], np.array([[0, -1., 0]]), [.0035], 2, taper=(1, .7, .3))
+            parts.append((S, np.tile([.16, .16, .04], (len(S), 1))))
+    t = np.linspace(0, .98, 14)
+    P, _ = blades(axis(t[:-1]), axis(t[1:]), np.tile([0, -1., 0], (13, 1)), .012 - .009 * t[:-1], 1, taper=(1, 1))
+    parts.append((P, np.tile([.17, .12, .05], (len(P), 1))))
+    model("frond", parts, (0, 0, 1.0))
+
+
+def taro():
+    """One leaf of giant taro: an arrow-shaped heart, puckered between pale ribs."""
+    nu, nv = 330, 141
+    u, v = np.meshgrid(np.linspace(0, 1, nu), np.linspace(-1, 1, nv), indexing="ij")
+    wide = .47 * np.interp(u, [0, .06, .16, .30, .45, .65, .85, .95, 1], [.30, .62, .88, 1, .96, .74, .36, .14, 0])
+    lobe = .16 * np.abs(v) ** 1.5 * np.interp(u, [0, .3], [1, 0]) - .10 * np.exp(-(v * 5) ** 2) * np.interp(u, [0, .12], [-1, 0])
+    wave = 1 + .03 * np.sin(u * 46)
+    rib = (u - np.abs(v) * .34 * np.where(u < .2, -.4, 1)) * 11
+    f = np.abs(rib % 1 - .5) * 2  # 1 on a side rib, 0 between two
+    x, y = v * wide * wave, .035 * (1 - f) * np.minimum(1, np.abs(v) * 4) * -1 + .12 * np.abs(v) ** 1.6 * wide
+    P = np.stack([x, y, .10 + .88 * u - lobe], -1)
+    a, b, c, d = P[:-1, :-1], P[1:, :-1], P[1:, 1:], P[:-1, 1:]
+    T = np.concatenate([np.stack([a, b, c], 2).reshape(-1, 3, 3), np.stack([a, c, d], 2).reshape(-1, 3, 3)])
+    pale = np.clip(np.maximum((f - .90) * 11, (.035 - np.abs(v)) * 40), 0, 1)
+    col = np.array([.060, .135, .022]) * (1 - pale[..., None]) + np.array([.17, .25, .07]) * pale[..., None]
+    col = (col * (1 + .12 * np.sin(u * 9 + v * 3))[..., None])[:-1, :-1].reshape(-1, 3)
+    S, _ = blades(np.array([[0, .02, 0.]]), np.array([[0, .0, .2]]), np.array([[0, -1., 0]]), [.022], 2, taper=(1, .9, .7))
+    model("taro", [(T, np.tile(col, (2, 1))), (S, np.tile([.15, .20, .06], (len(S), 1)))], (0, 0, 1.0))
+
+
+def vine():
+    """A curtain of heart-shaped creeper leaves on thin stems, thinning towards the bottom edge."""
+    r = np.random.default_rng(33)
+    parts = []
+    n = 620
+    x, z = r.uniform(-.47, .47, n), 1 - r.random(n) ** .85 * .98
+    keep = r.random(n) < np.clip((z + .12) * 1.5, .15, 1) * np.clip((.5 - np.abs(x)) * 9, .1, 1)
+    x, z = x[keep], z[keep]
+    n = len(x)
+    q = np.stack([x, r.uniform(-.09, .09, n), z], 1)
+    size = .055 + .055 * r.random(n)
+    a = r.normal(0, .8, n)
+    d = np.stack([np.sin(a), r.normal(-.45, .25, n), -np.cos(a)], 1)
+    d /= np.linalg.norm(d, axis=1, keepdims=True)
+    face = np.stack([r.normal(0, .45, n), np.full(n, -1.), r.normal(.5, .35, n)], 1)
+    c = tint(r, n, (.06, .13, .025), (.17, .25, .05), .12)
+    old = r.random(n) < .05
+    c[old] = (.34, .27, .08)
+    for fold in (-1, 1):
+        P, k = blades(q, q + d * size[:, None], face + np.array([.35 * fold, 0, 0]), size * .92, 5, .12, (.45, 1, .96, .72, .36, 0))
+        parts.append((P, np.tile(c * (1 if fold > 0 else .86), (k, 1))))
+    for _ in range(26):
+        t = np.linspace(0, 1, 9)
+        x0 = r.uniform(-.42, .42)
+        p = np.stack([x0 + .05 * np.sin(t * 6 + x0 * 9), .02 + 0 * t, 1 - t * r.uniform(.5, 1)], 1)
+        P, _ = blades(p[:-1], p[1:], np.tile([0, -1., 0], (8, 1)), np.full(8, .004), 1, taper=(1, 1))
+        parts.append((P, np.tile([.15, .14, .05], (len(P), 1))))
+    model("vine", parts, (0, 0, 1.0))
+
+
 JOBS = {
     "broad": lambda: crop("broad", "island_tree_02", [(.30, .30, .74), (.55, .35, .80), (.70, .6, .72)], .46),
     "broadB": lambda: crop("broadB", "island_tree_02", [(.72, .45, .70), (.35, .6, .76), (.42, .3, .78)], .46),
@@ -345,7 +426,7 @@ JOBS = {
     "needle": lambda: spray("needle", 1, False, .016, .0030, ((.035, .085, .025), (.075, .14, .035))),
     "larch": lambda: spray("larch", 2, True, .017, .0024, ((.36, .15, .04), (.26, .19, .05))),
     "larchgreen": lambda: spray("larchgreen", 4, True, .017, .0024, ((.12, .15, .035), (.26, .18, .05))),
-    "palm": palm, "silver": silver,
+    "palm": palm, "silver": silver, "frond": frond, "vine": vine, "taro": taro,
 }
 
 
@@ -366,8 +447,8 @@ def bleed(im):
 
 
 def sheet():
-    W = CELL * GRID
-    A, N = Image.new("RGBA", (W, W)), Image.new("RGB", (W, W), (128, 128, 255))
+    W, H = CELL * GRID, CELL * ROWS
+    A, N = Image.new("RGBA", (W, H)), Image.new("RGB", (W, H), (128, 128, 255))
     for i, name in enumerate(CELLS):
         at = (i % GRID * CELL, i // GRID * CELL)
         if name in TEXTURE:
@@ -393,7 +474,7 @@ def sheet():
             N.paste(Image.fromarray(np.uint8(n * 127.5 + 127.5)), at)
         A.paste(im, at)
     A.save(OUT / "foliage.webp", quality=86, alpha_quality=92, method=6)
-    N.resize((W // 2, W // 2), Image.LANCZOS).save(OUT / "foliage_n.webp", quality=82, method=6)
+    N.resize((W // 2, H // 2), Image.LANCZOS).save(OUT / "foliage_n.webp", quality=82, method=6)
     print("sheet", (OUT / "foliage.webp").stat().st_size, (OUT / "foliage_n.webp").stat().st_size)
 
 

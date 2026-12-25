@@ -7,7 +7,7 @@ import './style.css';
 import { World } from './world.js';
 
 const params = new URLSearchParams(location.search);
-const saved = (() => { try { return JSON.parse(localStorage.getItem('sml-run')) ?? {}; } catch { return {}; } })();
+const saved = (() => { try { return JSON.parse(localStorage.getItem('sml-run3')) ?? {}; } catch { return {}; } })();
 const coarse = matchMedia('(pointer: coarse)').matches;
 /** High on a real graphics card, middle on graphics built into the processor, low on phones. */
 function guess() {
@@ -17,15 +17,15 @@ function guess() {
   gl?.getExtension('WEBGL_lose_context')?.loseContext();
   return /intel|uhd|iris|swiftshader|basic render|vega \d|radeon\(tm\) graphics/i.test(name) ? 'mid' : 'high';
 }
-const state = { race: 'loop', runner: 'm', level: 'city', speed: 5, quality: guess(), ...saved, ...(params.get('q') && { quality: params.get('q') }) };
-const keep = () => { try { localStorage.setItem('sml-run', JSON.stringify({ race: state.race, runner: state.runner, level: state.level, speed: state.speed, quality: state.quality })); } catch { /* private window */ } };
+const state = { race: 'loop', runner: 'm', level: 'city', speed: 1, quality: guess(), ...saved, ...(params.get('q') && { quality: params.get('q') }) };
+const keep = () => { try { localStorage.setItem('sml-run3', JSON.stringify({ race: state.race, runner: state.runner, level: state.level, speed: state.speed, quality: state.quality })); } catch { /* private window */ } };
 
 let game;
 const act = {
   start: (b) => { keep(); b.textContent = '前往起跑線…'; b.disabled = true; setTimeout(() => game.start(state.level, state.speed, state.race, state.runner), 40); },
   again: () => location.reload(),
   option: (k) => { keep(); if (k === 'quality') location.reload(); },
-  speed: (v) => game.setSpeed(v), scenic: () => (game.scenic = !game.scenic), camera: () => (game.first = !game.first),
+  skip: () => game.skip(), speed: (v) => game.setSpeed(v), scenic: () => (game.scenic = !game.scenic), camera: () => (game.first = !game.first),
   sound: () => (game.sound.on = !game.sound.on), pause: () => (game.paused = !game.paused),
   effort: (d) => game.setEffort(game.effort + d), setEffort: (v) => game.setEffort(v), side: (d) => (game.wantLane += d * 0.8 * game.dirSign()),
   take: (id) => game.take(id), leave: () => game.leave(), gel: () => game.gel(),
@@ -42,7 +42,8 @@ try {
   hud.menu(state);
   window.game = game;
   window.THREE = THREE;
-  if (!params.has('still')) game.loop();
+  world.still = params.has('still');
+  if (!world.still) game.loop();
   window.ready = true;
 } catch (e) {
   console.error(e);
