@@ -2,6 +2,14 @@
 
 在電腦瀏覽器裡跑日月潭 29 公里環湖路跑，用跑者的眼睛沿路看風景；也可以選全馬 42.195 公里。路線、坡度、湖岸與建物來自開放地圖與衛星資料，體能會跟著配速、坡度、氣溫和補給變化。
 
+## 開始玩
+
+**▶ 直接玩（任何人都能開）：<https://zlo-25.github.io/SunMoonLakeRunGame/>**
+
+請用電腦的 Chrome 或 Edge 開啟，第一次載入約 26 MB。
+
+備用網址（私人，要登入擁有者的 Claude 帳號）：<https://claude.ai/artifact/PG9ef4RKwCLX71Lq18fyEu>
+
 ## 怎麼玩
 
 ```
