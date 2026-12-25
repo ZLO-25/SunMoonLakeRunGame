@@ -231,12 +231,15 @@ export class Crowd {
     }
     return this.falls.get(key);
   }
-  /** people: [{id, x, y, z, heading, clip, phase, d, look?}] sorted near to far; clip is a name from people.json */
-  draw(people) {
+  /** people: [{id, x, y, z, heading, clip, phase, d, look?}] sorted near to far; clip is a name from people.json.
+      Whoever is well behind `camera` is left out: half the field stands there at the start. */
+  draw(people, camera) {
     const M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3();
     let shade = 0;
     const used = [0, 0, 0], n = this.sets.map(() => 0), L = this.kit.people[0].lods.length;
+    const e = camera?.matrixWorld.elements;
     for (const h of people) {
+      if (e && (h.x - e[12]) * e[8] + (h.z - e[14]) * e[10] > 3.5 * Math.hypot(e[8], e[10])) continue; // 3.5 m, for the shadows they throw forward
       let lod = h.d < 13 ? 0 : h.d < 44 ? 1 : 2;
       while (lod < 3 && used[lod] >= this.caps[lod]) lod++;
       if (lod > 2) continue;
