@@ -14,6 +14,7 @@ import { Props } from './props.js';
 import { STATIONS } from './race.js';
 import { RaceDay } from './raceday.js';
 import { RoadWorks } from './road.js';
+import { Side } from './side.js';
 import { Sky } from './sky.js';
 import { HillShadow, Terrain } from './terrain.js';
 import { clamp, lerp, rng, smooth } from './util.js';
@@ -71,16 +72,18 @@ export class World {
     this.land = new Land(data.heights, data.coverBytes, this.course, data.lake);
     for (const st of STATIONS) if (!st.back) this.land.layby(st.km * 1000 - 8, st.km * 1000 + 20, 8);
     this.land.layby(8, 46, 8);
+    data.course = this.course;
+    data.side = this.land.lanes = new Side(data.places.paths, data.places.buildings.map((b) => b[3]));
     this.places = new Places(this.scene, this.land, data, models);
     this.sky = new Sky(this.scene, r);
     this.sky.light.shadow.mapSize.setScalar(q.shadow);
     this.hill = new HillShadow(r, data.heightTex);
+    for (const st of STATIONS) for (let k = -7; k <= 19; k += 5) { const p = this.course.pose(st.km * 1000 + k, 7.6); this.places.clear.push([p.x, p.z, 4]); }
+    for (let s = 8; s < 46; s += 6) { const p = this.course.pose(s, 7.6); this.places.clear.push([p.x, p.z, 4]); }
     this.places.populate(data);
     this.terrain = new Terrain(this.land, data);
     this.road = new RoadWorks(this.land, data);
     this.forest = new Forest(r, this.scene, this.land, data, trees, q);
-    for (const st of STATIONS) for (let k = -7; k <= 19; k += 5) { const p = this.course.pose(st.km * 1000 + k, 7.6); this.places.clear.push([p.x, p.z, 4]); }
-    for (let s = 8; s < 46; s += 6) { const p = this.course.pose(s, 7.6); this.places.clear.push([p.x, p.z, 4]); }
     this.forest.blocked = (x, z) => this.places.blocked(x, z);
     this.forest.extra = (tx, tz, size) => this.#avenue(tx, tz, size);
     this.scene.add(this.terrain.group, this.road.group);

@@ -154,7 +154,7 @@ export class Land {
       keep *= t;
     }
     if (info) { info.d = near; info.cut = cut; }
-    const rough = smooth(6, 16, near);
+    const rough = smooth(6, 16, near) * (this.lanes ? smooth(2, 6, this.lanes.at(x, z, 0)) : 1);
     const n = rough ? (noise2(x * 0.13, z * 0.13) - 0.5) * 1.1 + (noise2(x * 0.41 + 9, z * 0.41) - 0.5) * 0.35 : 0;
     if (b > this.lake + 0.4 || b < this.lake - 25) b += n * rough;
     for (const p of this.pads) {

@@ -42,10 +42,13 @@ export class Forest {
     this.cell = opt.card; // pixels of one billboard picture
     const leafTex = tex('foliage.webp', { repeat: false, flip: false }), leafN = tex('foliage_n.webp', { repeat: false, flip: false, srgb: false });
     const barkTex = tex('bark.jpg'), barkN = tex('bark_n.jpg', { srgb: false });
-    this.leaf = wire(new THREE.MeshStandardMaterial({ map: leafTex, normalMap: leafN, alphaTest: 0.42, alphaToCoverage: opt.msaa > 0, side: THREE.DoubleSide, vertexColors: true, roughness: 0.62, envMapIntensity: 0.5 }), (s) => {
+    const leaf = (low) => wire(new THREE.MeshStandardMaterial({ map: leafTex, normalMap: leafN, alphaTest: 0.42, alphaToCoverage: opt.msaa > 0, side: THREE.DoubleSide, vertexColors: true, roughness: 0.62, envMapIntensity: 0.5 }), (s) => {
       sway(s);
       s.fragmentShader = s.fragmentShader
         .replace('#include <color_fragment>', `float expo=vColor.r; diffuseColor.rgb*=mix(.26,1.,expo)*mix(vec3(.95),vec3(.98,1.,.82),smoothstep(-.02,.03,diffuseColor.g-diffuseColor.r));
+          ${low ? `{ // November verge: duller than the trees, going to straw in patches
+            float l=dot(diffuseColor.rgb,vec3(.3,.6,.1)), dry=smoothstep(.5,.78,vnoise(vWP.xz*.8)*.55+vnoise(vWP.xz*.11)*.45);
+            diffuseColor.rgb=mix(mix(vec3(l),diffuseColor.rgb,.74)*vec3(.70,.74,.72),vec3(1.05,.86,.48)*l,dry*.75); }` : ''}
           { vec3 fn=normalize(cross(dFdx(vWP),dFdy(vWP))); diffuseColor.a*=mix(1.,smoothstep(.06,.34,abs(dot(fn,normalize(vWP-uCam)))),step(.5,vColor.g)); } // sprays seen edge-on would show as streaks`)
         .replace('#include <alphatest_fragment>', '{ float cut=.42-.12*smoothstep(8.,60.,distance(vWP,uCam)); diffuseColor.a=clamp((diffuseColor.a-cut)/max(fwidth(diffuseColor.a),.0001)+.5,0.,1.); if(diffuseColor.a<.04) discard; }')
         .replace('#include <normal_fragment_begin>', 'float faceDirection=1.; vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;')
@@ -63,7 +66,8 @@ export class Forest {
           #include <opaque_fragment>`)
         .replace('void main() {', 'uniform vec3 directTint;\nvoid main() {');
       s.uniforms.directTint = U.uSunCol;
-    }, 'leaf');
+    }, low ? 'leaf-low' : 'leaf');
+    this.leaf = leaf(false); this.weeds = leaf(true);
     this.bark = wire(new THREE.MeshStandardMaterial({ map: barkTex, normalMap: barkN, vertexColors: false, roughness: 0.95, envMapIntensity: 0.5 }), null, 'bark');
     const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafTex, alphaTest: 0.4, side: THREE.DoubleSide });
 
@@ -71,7 +75,7 @@ export class Forest {
     for (const n of [...SPECIES, ...LOW]) {
       const cap = CAP[n] ?? (LOW.includes(n) ? 1500 : 420), parts = [];
       for (const [k, g] of Object.entries(geos[n])) {
-        const m = new THREE.InstancedMesh(g, k === 'leaf' ? this.leaf : this.bark, cap);
+        const m = new THREE.InstancedMesh(g, k !== 'leaf' ? this.bark : LOW.includes(n) && n !== 'silver' && n !== 'drape' ? this.weeds : this.leaf, cap);
         m.count = 0; m.castShadow = !LOW.includes(n) || (opt.near > 80 && n !== 'grass' && n !== 'weed'); m.receiveShadow = true; m.frustumCulled = false;
         if (k === 'leaf') m.customDepthMaterial = depth;
         this.group.add(m);

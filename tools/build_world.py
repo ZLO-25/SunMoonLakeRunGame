@@ -71,6 +71,15 @@ def smooth_line(g, pts):
     q = np.linspace(0, d[-1], int(d[-1] / 2))
     x, y = np.interp(q, d, p[:, 0]), np.interp(q, d, p[:, 1])
     sx, sy = (gaussian_filter1d(v, 2.5, mode="nearest") for v in (x, y))
+    for _ in range(200):  # the map draws hairpins with a few points; a road two lanes wide cannot turn tighter than about 15 m
+        a = np.unwrap(np.arctan2(np.diff(sy), np.diff(sx)))
+        bend = np.r_[0, np.abs(np.diff(a)), 0] / 2
+        w = gaussian_filter1d((gaussian_filter1d(bend, 1) > 1 / 15).astype(float), 3)
+        if w.max() < .05:
+            break
+        w = np.minimum(w * 2, 1)
+        sx += w * (gaussian_filter1d(sx, 1.5, mode="nearest") - sx)
+        sy += w * (gaussian_filter1d(sy, 1.5, mode="nearest") - sy)
     sx[[0, -1]], sy[[0, -1]] = x[[0, -1]], y[[0, -1]]
     e = [g.edges[a, b] for a, b in zip(pts, pts[1:])]
     i = np.clip(np.searchsorted(d, q, side="right") - 1, 0, len(e) - 1)

@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { U, bytes, tex, wire } from './core.js';
+import { LANE } from './side.js';
+import { Town } from './town.js';
 import { clamp, lerp, rng } from './util.js';
 
 // east, north, turn (degrees clockwise from facing south), level pad radius, keep-clear radius
@@ -52,7 +54,7 @@ export function build(parts, far = true) {
 
 export class Places {
   constructor(scene, land, data, models) {
-    this.scene = scene; this.land = land; this.models = models;
+    this.scene = scene; this.land = land; this.models = models; this.side = data.side;
     this.clear = [];
     for (const s of Object.values(SITES)) {
       const [x, n] = s.at;
@@ -69,6 +71,7 @@ export class Places {
     }
   }
   blocked(x, z) {
+    if (this.side.at(x, z, 0) < LANE + 0.7) return true;
     for (const [a, b, r] of this.clear) if ((x - a) ** 2 + (z - b) ** 2 < r * r) return true;
     return this.foot?.has(Math.floor(x / 6) * 100003 + Math.floor(z / 6)) ?? false;
   }
@@ -89,89 +92,14 @@ export class Places {
       g.rotation.copy(w.group.rotation);
       this.scene.add(g);
     }
-    this.#buildings(data.places.buildings);
+    const taken = (x, z, k = 1) => this.clear.some(([a, b, r]) => Math.hypot(x - a, z - b) < r * k);
+    this.town = new Town(this.scene, this.land, data.course, data.side);
+    const rows = this.town.infill(data.places.buildings, taken);
+    for (const h of rows) data.side.house(h[3]);
+    this.foot = this.town.build([...data.places.buildings, ...rows], { replaced: REPLACED, taken });
+    this.town.park();
     this.#piers(data.places.piers);
     this.#ropeway(data.places);
-  }
-
-  #buildings(list) {
-    this.foot = new Set();
-    const mat = wire(new THREE.MeshStandardMaterial({ map: tex('facade.jpg', { repeat: false }), vertexColors: true, roughness: 0.75, envMapIntensity: 0.8 }), null, 'facade');
-    const tiles = new Map(), roofs = [[0.42, 0.40, 0.37], [0.36, 0.10, 0.07], [0.10, 0.22, 0.17], [0.32, 0.33, 0.34], [0.16, 0.22, 0.30], [0.40, 0.38, 0.34]];
-    const V = new THREE.Vector2();
-    for (const [name, kind, floors, flat] of list) {
-      if (REPLACED.test(name)) continue;
-      const pts = [];
-      for (let i = 0; i < flat.length; i += 2) pts.push(new THREE.Vector2(flat[i], flat[i + 1]));
-      const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length, cn = pts.reduce((s, p) => s + p.y, 0) / pts.length;
-      if (this.clear.some(([a, b, r]) => Math.hypot(cx - a, -cn - b) < r * 0.8)) continue;
-      const area = Math.abs(THREE.ShapeUtils.area(pts));
-      if (THREE.ShapeUtils.area(pts) < 0) pts.reverse();
-      const r = rng(Math.round(cx * 13 + cn * 7)), big = area > 700;
-      const n = floors || (kind === 'hotel' ? 6 : kind.startsWith('farm') || kind === 'industrial' ? 1 : big ? 2 : area < 45 ? 1 : 1 + Math.floor(r() * 3));
-      const sheet = (n === 1 && r() < 0.55) || kind === 'industrial' || kind.startsWith('farm');
-      let lo = 1e9, hi = -1e9;
-      for (const p of pts) { const h = this.land.height(p.x, -p.y); lo = Math.min(lo, h); hi = Math.max(hi, h); }
-      const y0 = Math.min(hi, lo + 2.5), H = 3.3, top = y0 + n * H + (sheet ? 0.5 : 0);
-      for (let e = 0, m = Math.ceil(Math.sqrt(area) / 5) + 1; e < pts.length; e++) for (let t = 0; t < m; t++) { // no trees through houses
-        V.lerpVectors(pts[e], pts[(e + 1) % pts.length], t / m);
-        for (const k of [1, 0.55, 0.15]) this.foot.add(Math.floor((cx + (V.x - cx) * k) / 6) * 100003 + Math.floor(-(cn + (V.y - cn) * k) / 6));
-      }
-      const key = `${Math.floor(cx / 512)},${Math.floor(cn / 512)}`;
-      if (!tiles.has(key)) tiles.set(key, { p: [], u: [], c: [], ix: [] });
-      const T = tiles.get(key);
-      const quad = (a, b, y1, y2, cell, col, uw = 1) => {
-        const k = T.p.length / 3, u0 = (cell % 2) * 0.5 + 0.002, v0 = 1 - Math.floor(cell / 2) * 0.5 - 0.498;
-        T.p.push(a.x, y1, -a.y, b.x, y1, -b.y, b.x, y2, -b.y, a.x, y2, -a.y);
-        T.u.push(u0, v0, u0 + 0.496 * uw, v0, u0 + 0.496 * uw, v0 + 0.496, u0, v0 + 0.496);
-        for (let q = 0; q < 4; q++) T.c.push(...col);
-        T.ix.push(k, k + 1, k + 2, k, k + 2, k + 3);
-      };
-      const g0 = 0.72 + 0.4 * r(), tint = [g0 * (0.95 + 0.12 * r()), g0, g0 * (0.88 + 0.12 * r())], hotel = kind === 'hotel' || n > 4;
-      pts.forEach((a, i) => {
-        const b = pts[(i + 1) % pts.length], L = a.distanceTo(b), seg = Math.max(1, Math.round(L / 8));
-        for (let s = 0; s < seg; s++) {
-          const p = a.clone().lerp(b, s / seg), q = a.clone().lerp(b, (s + 1) / seg), uw = clamp(L / seg / 8, 0.5, 1) > 0.75 ? 1 : 0.5;
-          quad(p, q, lo - 1.5, y0, 1, tint.map((v) => v * 0.6), 0.1);
-          for (let f = 0; f < n; f++) quad(p, q, y0 + f * H, f === n - 1 ? top : y0 + (f + 1) * H, sheet ? 3 : f === 0 && !hotel && r() < 0.5 ? 0 : hotel ? 2 : 1, tint, uw);
-          if (!sheet) { quad(p, q, top, top + 0.8, 1, tint.map((v) => v * 0.9), 0.08); quad(q, p, top, top + 0.8, 1, tint.map((v) => v * 0.7), 0.08); }
-        }
-      });
-      const col = sheet ? roofs[1 + Math.floor(r() * 4)] : roofs[r() < 0.7 ? 0 : 5];
-      const k = T.p.length / 3, c = new THREE.Vector2(cx, cn);
-      const gable = sheet && pts.length === 4;
-      if (gable) { // pitched sheet-metal roof along the long side
-        const [a, b, d, e] = pts[0].distanceTo(pts[1]) > pts[1].distanceTo(pts[2]) ? pts : [pts[1], pts[2], pts[3], pts[0]];
-        const out = (p) => p.clone().sub(c).multiplyScalar(1.06).add(c), A = out(a), B = out(b), D = out(d), E = out(e), rise = clamp(B.distanceTo(D) * 0.16, 0.6, 2.6);
-        const m1 = E.clone().add(A).multiplyScalar(0.5), m2 = B.clone().add(D).multiplyScalar(0.5);
-        const face = (q) => { const z = T.p.length / 3; q.forEach(([p, y]) => { T.p.push(p.x, y, -p.y); T.u.push(0.52 + (z % 7) * 0.001, 0.05); T.c.push(...col.map((v) => v * 1.7)); }); for (let i = 1; i < q.length - 1; i++) T.ix.push(z, z + i, z + i + 1); };
-        face([[A, top], [B, top], [m2, top + rise], [m1, top + rise]]); face([[D, top], [E, top], [m1, top + rise], [m2, top + rise]]);
-        face([[B, top], [D, top], [m2, top + rise]]); face([[E, top], [A, top], [m1, top + rise]]);
-      } else {
-        for (const p of pts) { T.p.push(p.x, top + 0.02, -p.y); T.u.push(0.52, 0.05); T.c.push(...col.map((v) => v * 1.7)); }
-        for (const t of THREE.ShapeUtils.triangulateShape(pts, [])) T.ix.push(k + t[0], k + t[1], k + t[2]);
-        if (!sheet && area > 40 && area < 900) { // water tank and stair head, on every Taiwanese roof
-          const s = Math.min(2.6, Math.sqrt(area) * 0.3), q = [[-s, -s], [s, -s], [s, s], [-s, s]].map(([x, y]) => new THREE.Vector2(c.x + x * 0.6, c.y + y * 0.6));
-          q.forEach((p, i) => quad(p, q[(i + 1) % 4], top, top + 2.2, 1, tint, 0.1));
-          const z = T.p.length / 3;
-          for (const p of q) { T.p.push(p.x, top + 2.2, -p.y); T.u.push(0.52, 0.05); T.c.push(0.9, 0.95, 1); }
-          T.ix.push(z, z + 1, z + 2, z, z + 2, z + 3);
-        }
-      }
-    }
-    for (const T of tiles.values()) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(T.p, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(T.u, 2));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(T.c, 3));
-      g.setIndex(T.ix);
-      const flat = g.toNonIndexed();
-      flat.computeVertexNormals();
-      const m = new THREE.Mesh(flat, mat);
-      m.castShadow = m.receiveShadow = true;
-      m.layers.enable(1);
-      this.scene.add(m);
-    }
   }
 
   #piers(list) {

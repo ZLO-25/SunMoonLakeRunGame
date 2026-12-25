@@ -178,9 +178,9 @@ export class RoadWorks {
         for (const [k, [x, y]] of [[-0.18, 0.28], [0.02, 0.28], [0.2, 0], [0.02, -0.28], [-0.18, -0.28], [0, 0]].entries()) s[k ? 'lineTo' : 'moveTo'](x * d, y);
         put(new THREE.ShapeGeometry(s).translate(0, 1.55, 0.016), 0xf0b400);
       }
-      const poles = (r.id === 'ring' && i * r.step > 21000) || (r.id === 'home' && i * r.step < 1500);
+      const u = i * r.step, poles = (r.id === 'ring' && (u > 21000 || (u > 1960 && u < 3460) || (u > 11900 && u < 12480))) || (r.id === 'home' && u < 1500);
       if (side === 0 && poles && i % 11 === 0 && i + 11 < r.n && !tunnel(i) && !tunnel(i + 11)) {
-        const off = -(SHOULDER + 1.3), foot = (m) => { const [x, , z] = P(m, off, 0); return [x, this.land.height(x, z), z]; }, A = foot(i), B = foot(i + 11), turn = Math.atan2(-r.dz[i], r.dx[i]);
+        const off = -(SHOULDER + (u < 13000 && r.id === 'ring' ? 0.45 : 1.3)), foot = (m) => { const [x, , z] = P(m, off, 0); return [x, this.land.height(x, z), z]; }, A = foot(i), B = foot(i + 11), turn = Math.atan2(-r.dz[i], r.dx[i]);
         paint(new THREE.CylinderGeometry(0.11, 0.17, 10, 9).translate(A[0], A[1] + 4.6, A[2]), 0x8f8c84);
         paint(new THREE.BoxGeometry(0.1, 0.1, 1.9).rotateY(-turn * -1).translate(A[0], A[1] + 9.1, A[2]), 0x6d6f6d);
         for (const [d, h] of [[-0.8, 9.25], [0, 9.7], [0.8, 9.25], [0.1, 7.2]]) {
