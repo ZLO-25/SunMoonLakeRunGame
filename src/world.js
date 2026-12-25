@@ -12,6 +12,7 @@ import { Land } from './land.js';
 import { Places, loadLandmarks } from './places.js';
 import { Props } from './props.js';
 import { STATIONS } from './race.js';
+import { RaceDay } from './raceday.js';
 import { RoadWorks } from './road.js';
 import { Sky } from './sky.js';
 import { HillShadow, Terrain } from './terrain.js';
@@ -85,6 +86,7 @@ export class World {
     this.scene.add(this.terrain.group, this.road.group);
     this.lake = new Lake(this.scene, r, this.sky, data, q.mirror);
     this.props = new Props(this.scene, this.land, this.course, models);
+    this.raceday = new RaceDay(this.scene, this.course, models);
     this.crowd = new Crowd(this.scene, lods, q.crowd);
     // a thin ring marks the player in the crowd
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.54, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffc62e, transparent: true, opacity: 0.85, depthWrite: false }));

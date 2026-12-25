@@ -1,6 +1,7 @@
 // One race: input, the clock, the body, the tables, the camera.
 import * as THREE from 'three';
 import { Field, makeRace } from './race.js';
+import { makeRoom, squeeze } from './raceday.js';
 import { Body, ITEMS, airTemp, clock, wallClock } from './sim.js';
 import { clamp, lerp, smooth } from './util.js';
 
@@ -171,7 +172,8 @@ export class Game {
   /** Split times, tables, sights, cut-offs. Returns true when the race is over. */
   #marks() {
     const b = this.body, km = b.s / 1000, spur = [1, 2].includes(this.course.locate(b.s).span), end = this.race.total / 1000;
-    this.wantLane = clamp(this.wantLane, spur ? 0.6 : -3.7, 3.7);
+    const at = this.course.locate(b.s);
+    this.wantLane = clamp(this.wantLane, spur ? 0.6 : lerp(-3.7, -0.75, squeeze(at.road, at.u)), 3.7);
     const next = (this.splits.length + 1) * 5;
     if (km >= next && next < end - 0.2) this.#split(next);
     for (const v of this.race.sights) if (!this.seen.has(v.name) && km > v.km - 0.12) { this.seen.add(v.name); this.hud.sight(v); }
@@ -219,6 +221,7 @@ export class Game {
       if (Math.abs(r.x[i] - me.x) > 210 || Math.abs(r.z[i] - me.z) > 210) continue;
       const spur = loc.span === 1 || loc.span === 2;
       let lane = spur ? p.lane : (p.lane - 0.6) * 2.35 - 3.3;
+      if (!spur) lane = makeRoom(lane, squeeze(r, loc.u));
       c.pose(s, lane, q, loc);
       let d = Math.hypot(q.x - me.x, q.z - me.z);
       if (d < 1.3) { lane += (lane >= this.lane ? 1 : -1) * (1.3 - d); c.pose(s, lane, q, loc); }

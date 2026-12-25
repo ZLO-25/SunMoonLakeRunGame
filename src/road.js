@@ -58,7 +58,8 @@ export class RoadWorks {
             float yel=smoothstep(.055+aa,.055-aa,abs(abs(x)-.12));
             float whi=smoothstep(.065+aa,.065-aa,abs(abs(x)-3.45));
             float kind=mod(x<0.?vEdge.x:vEdge.y,8.); // 8 is added inside tunnels
-            vec3 line=kind<.5?vec3(.62,.62,.59):kind<1.5?vec3(.50,.065,.06):vec3(.62,.38,.045);
+            vec3 line=kind<.5?vec3(.62,.62,.59):kind<1.5?vec3(.50,.065,.06):kind<2.5?vec3(.62,.38,.045):vec3(.62,.62,.59);
+            if(kind>2.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.03,.16,.42),smoothstep(.065+aa,.065-aa,abs(abs(x)-3.31))*wear);
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.36,.035),yel*wear);
             diffuseColor.rgb=mix(diffuseColor.rgb,line,whi*wear);
             // dust, then dry leaves drifted against the edges
@@ -143,6 +144,9 @@ export class RoadWorks {
       solid(stone.stain, 0.14, 0.3);
       for (const h of [0.4, 0.62, 0.84, 1.1]) line(o + q * 0.5, h, h > 1 ? 0.045 : 0.022, 0x3a3029, 5);
       for (const at of [0, 0.5]) post(o + q * 0.5, 1.2, 0.09, 0.09, 0x3a3029, at);
+    } else if (kind === 'red') {
+      for (const h of [0.16, 1.08]) line(o, h, h > 1 ? 0.05 : 0.03, 0x9c1b16, 6);
+      for (let k = 0; k < 20; k++) post(o, k % 10 ? 1.06 : 1.16, k % 10 ? 0.022 : 0.1, k % 10 ? 0.022 : 0.1, 0x9c1b16, k / 20);
     } else if (kind === 'blue') {
       line(o, 0.72, 0.09, 0x7fb4c8, 9);
       if (i % 2 === 0) { const g = new THREE.BoxGeometry(1.1, 0.75, 0.42).rotateY(-turn); g.translate(...P(i, o + q * 0.12, y(i) + 0.22)); stone.stain.push(g); }
@@ -198,7 +202,7 @@ export class RoadWorks {
 
     const cols = [-HALF, -2.2, 0, 2.2, HALF];
     add(strip(idx.map((i) => cols.map((o) => P(i, o, r.y[i] + 0.05 * (1 - Math.abs(o) / HALF)))), (j, i) => [cols[i] / 4, ((a + j) * r.step) / 4]), this.road)
-      .geometry.setAttribute('edge', new THREE.Float32BufferAttribute(idx.flatMap((i) => { const l = zone(r.id, i * r.step).lines; const t = inRun(r.tunnels, i) ? 8 : 0; return cols.flatMap(() => [...l].map((c) => 'wry'.indexOf(c) + t)); }), 2));
+      .geometry.setAttribute('edge', new THREE.Float32BufferAttribute(idx.flatMap((i) => { const l = zone(r.id, i * r.step).lines; const t = inRun(r.tunnels, i) ? 8 : 0; return cols.flatMap(() => [...l].map((c) => 'wryb'.indexOf(c) + t)); }), 2));
 
     for (const side of [0, 1]) {
       const q = side ? 1 : -1;
@@ -241,7 +245,7 @@ export class RoadWorks {
         const i = idx[k], w = zone(r.id, i * r.step);
         const bridge = inRun(r.bridges, i), open = r.wall[side][i] < 0.3 && r.wall[side][i + 1] < 0.3;
         if (inRun(r.tunnels, i) || r.clear?.[side][i] || !(bridge || (open && (must(w, side) || (r.drop[side][i] > 1.4 && r.drop[side][i + 1] > 1.2))))) continue;
-        this.#guard(bridge && !['pipe', 'blue'].includes(w.guard[side]) ? 'pipe' : w.guard[side], { r, i, q, P, metal, stone });
+        this.#guard(bridge && !['pipe', 'blue', 'red'].includes(w.guard[side]) ? 'pipe' : w.guard[side], { r, i, q, P, metal, stone });
       }
       this.#furniture(r, idx, side, P, metal);
       if (metal.length) add(mergeGeometries(metal), this.rail, true);
