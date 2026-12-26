@@ -2,6 +2,8 @@
 import { GLYCOGEN, ITEMS, LEVELS, clock, pace, wallClock } from './sim.js';
 import { BANDS, Relief, percent } from './relief.js';
 import { clamp } from './util.js';
+import { LESSONS, lesson } from './coach.js';
+import { figure } from './figure.js';
 
 export function el(tag, props = {}, ...kids) {
   const n = document.createElement(tag);
@@ -19,7 +21,7 @@ const press = (b, on) => b.setAttribute('aria-pressed', on);
 export const KEYS = [
   ['跑步', [['↑ ↓', '加減強度，開外掛配速時改成加減速'], ['← →', '往左、往右移動'], ['1–9', '在補給站拿東西，Enter 繼續跑'], ['G', '吃一包自己帶的能量膠']]],
   ['看風景', [['拖曳滑鼠', '轉頭看四周'], ['N', '跳到下一個景點'], ['C', '換成自己的眼睛或後方視角'], ['V', '頭部晃動多或少'], ['H', '收起全部介面，再按一次回來']]],
-  ['時間與系統', [['Z X', '時間變慢、變快'], ['空白鍵', '暫停、繼續'], ['M', '聲音開關'], ['B', '打開外掛面板'], ['?', '看這份操作說明'], ['Esc', '選單：繼續、重來、回首頁']]],
+  ['時間與系統', [['Z X', '時間變慢、變快'], ['空白鍵', '暫停、繼續'], ['M', '聲音開關'], ['B', '打開外掛面板'], ['?', '看這份操作說明'], ['K', '跑步教室：看現在這件事的原理'], ['Esc', '選單：繼續、重來、回首頁']]],
 ];
 const table = () => el('div', { className: 'keys' }, ...KEYS.map(([t, list]) => el('div', {}, el('strong', { text: t }), ...list.map(([k, v]) => el('span', {}, el('kbd', { text: k }), v)))));
 const PACES = [[0, '照體力跑'], [240, '4:00'], [180, '3:00'], [120, '2:00'], [60, '1:00'], [30, '0:30'], [10, '0:10']];
@@ -63,14 +65,15 @@ export class Hud {
       group('畫質', 'quality', [['low', '低'], ['mid', '中'], ['high', '高']]),
       el('div', { className: 'go' },
         state.held && el('button', { className: 'cta back', type: 'button', onclick: () => this.act.resume() }, '接著跑', el('small', { text: state.held })),
-        el('button', { className: 'cta', type: 'button', text: state.held ? '重新起跑' : '站上起跑線', onclick: (e) => this.act.start(e.currentTarget) })),
+        el('button', { className: 'cta', type: 'button', text: state.held ? '重新起跑' : '站上起跑線', onclick: (e) => this.act.start(e.currentTarget) }),
+        el('button', { className: 'school', type: 'button', onclick: () => this.school() }, '跑步教室', el('small', { text: `${LESSONS.length} 堂課，看懂身體在做什麼` }))),
       table(),
       el('p', { className: 'credit', text: '路線與建物取自 OpenStreetMap／Overture Maps（ODbL）。坡度取自 Copernicus DEM 與 SRTM 衛星高度，再用兩支參賽影片中跑錶顯示的海拔校正。地表顏色取自 2025 年 11 月 Copernicus Sentinel-2 影像。人物為 MakeHuman（CC0），跑姿取自 CMU 動作捕捉資料庫（mocap.cs.cmu.edu，NSF EIA-0196217 資助）。非主辦單位作品，補給站確切位置為推估。' }))));
   }
 
   // ---------- race ----------
   race(course, race) {
-    this.sheet?.remove(); this.leave(); this.close();
+    this.sheet?.remove(); this.leave(); this.close(); this.sightUntil = 0;
     this.course = course; this.plan = race;
     const $ = (this.n = {});
     const gauge = (k, name) => [el('span', { text: name }), $[k + 'Box'] = el('i', {}, $[k] = el('u')), $[k + 'T'] = el('em', { className: 'num' })];
@@ -78,6 +81,7 @@ export class Hud {
       el('div', { id: 'time', className: 'panel' }, $.clock = el('b', { className: 'num' }), $.wall = el('span', { className: 'num' }), $.cut = el('div', { id: 'cut', className: 'num' })),
       el('div', { id: 'corner' },
         el('button', { type: 'button', text: '回首頁', title: '回到首頁，這場會保留，可以接著跑', onclick: () => this.act.home() }),
+        el('button', { type: 'button', text: '跑步教室', title: '看現在這件事的原理 (K)', onclick: () => this.act.learn() }),
         el('button', { type: 'button', text: '操作說明', title: '看所有按鍵 (?)', onclick: () => this.help() }),
         $.cheat = el('button', { type: 'button', text: '外掛', title: '配速、體力、傳送、時刻、天氣 (B)', onclick: () => this.cheats() })),
       el('div', { id: 'tools' },
@@ -89,6 +93,7 @@ export class Hud {
           $.sound = el('button', { type: 'button', text: '聲音', onclick: () => this.act.sound() }),
           $.pause = el('button', { type: 'button', text: '暫停', onclick: () => this.act.pause() }))),
       $.sight = el('div', { id: 'sight', className: 'panel' }, $.sightName = el('strong'), $.sightText = el('span')),
+      $.coach = el('button', { id: 'coach', type: 'button', className: 'panel', title: '看原理 (K)', onclick: () => this.act.learn() }),
       $.say = el('div', { id: 'say', className: 'panel', role: 'status' }),
       $.mini = el('div', { id: 'mini', className: 'num' }),
       $.map = el('canvas', { id: 'map', width: 380, height: 460 }),
@@ -111,7 +116,7 @@ export class Hud {
     $.profile.addEventListener('pointerleave', () => (this.relief.hover = null));
     $.profile.addEventListener('click', (e) => this.act.jump(spot(e)));
     this.root.append(...this.live);
-    $.sight.style.opacity = 0; $.say.style.opacity = 0; $.station.hidden = true;
+    $.sight.style.opacity = 0; $.say.style.opacity = 0; $.station.hidden = true; $.coach.hidden = true;
     this.#mapBase();
   }
   leave() { for (const n of this.live ?? []) n.remove(); this.live = null; this.panel?.remove(); this.panel = null; }
@@ -134,11 +139,48 @@ export class Hud {
   pauseMenu() {
     this.#over('先休息一下', el('p', { text: '回首頁也不會丟掉這場，首頁會多一個「接著跑」。' }),
       el('div', { className: 'stack' }, el('button', { className: 'cta', type: 'button', text: '繼續跑', onclick: () => this.close() }),
+        el('button', { type: 'button', text: '跑步教室', onclick: () => this.school() }),
         el('button', { type: 'button', text: '操作說明', onclick: () => this.help() }),
         el('button', { type: 'button', text: '外掛', onclick: () => { this.close(); this.cheats(true); } }),
         el('button', { type: 'button', text: '從起點重新跑', onclick: () => { this.close(); this.act.again(); } }),
         el('button', { type: 'button', text: '回首頁', onclick: () => { this.close(); this.act.home(); } })));
   }
+  // ---------- the running school ----------
+  /** Every lesson, the ones met in this race marked. */
+  school() {
+    const met = this.act.met(), on = this.act.coaching(), groups = [...new Set(LESSONS.map((q) => q.group))];
+    this.#over('跑步教室', el('p', { text: '跑步時身體裡在發生什麼、為什麼、該怎麼做。跑到對的時候，教練會跳出一句話，按 K 就能暫停下來看原理。' }),
+      ...groups.flatMap((t) => [el('h3', { text: t }), el('div', { className: 'lessons' }, ...LESSONS.filter((q) => q.group === t).map((q) => el('button', { type: 'button', onclick: () => this.lesson(q.id) }, q.title, met.includes(q.id) && el('small', { text: '這場遇到過' }))))]),
+      el('p', { className: 'credit', text: '內容依論文與學會聲明整理，每一堂下面都有來源。這是教學，不是醫療建議；有慢性病、正在用藥或身體不舒服，請先問醫師。' }),
+      el('div', { className: 'stack' }, el('button', { className: 'cta', type: 'button', text: this.live ? '繼續跑' : '關閉', onclick: () => this.close() }),
+        (() => { const b = el('button', { type: 'button', text: `跑步時的教練提示：${on ? '開' : '關'}`, onclick: () => { this.act.setCoaching(!on); this.school(); } }); press(b, on); return b; })()));
+    this.open.dataset.kind = 'school';
+  }
+  lesson(id) {
+    const q = lesson(id), g = this.act.runner(), i = LESSONS.indexOf(q), go = (d) => this.lesson(LESSONS[(i + d + LESSONS.length) % LESSONS.length].id);
+    const list = (items) => el('ul', {}, ...items.map((t) => el('li', { text: t })));
+    this.#over(q.title,
+      el('div', { className: 'lesson' },
+        el('div', {},
+          g && q.now && el('dl', { className: 'num' }, ...(g.fake ? [['外掛配速中', '身體數字先不算數']] : q.now(g)).map(([a, b]) => el('div', {}, el('dt', { text: a }), el('dd', { text: b })))),
+          el('h3', { text: '為什麼' }), ...q.why.map((t) => el('p', { text: t })),
+          el('h3', { text: '怎麼做' }), list(q.todo)),
+        el('div', {}, figure(q.pic(g && !g.fake ? g : null)),
+          el('blockquote', {}, el('small', { text: '一句話講給別人聽' }), q.teach),
+          el('p', { className: 'credit' }, '來源：', ...q.src.flatMap(([t, url], k) => [k ? '、' : '', el('a', { href: url, target: '_blank', rel: 'noopener', text: t })])))),
+      el('div', { className: 'stack' }, el('button', { className: 'cta', type: 'button', text: this.live ? '繼續跑' : '關閉', onclick: () => this.close() }),
+        el('button', { type: 'button', text: '上一堂', onclick: () => go(-1) }), el('button', { type: 'button', text: '下一堂', onclick: () => go(1) }), el('button', { type: 'button', text: '全部課程', onclick: () => this.school() })));
+    this.open.dataset.kind = 'lesson';
+    this.hushCoach();
+  }
+  /** One sentence from the coach, for as long as it takes to read it. */
+  coach(q) {
+    const n = this.n.coach;
+    n.replaceChildren(el('small', { text: '教練' }), el('strong', { text: q.title }), el('span', { text: q.tip }), el('em', {}, el('kbd', { text: 'K' }), ' 暫停，看原理'));
+    n.hidden = false;
+    clearTimeout(this.coachT); this.coachT = setTimeout(() => (n.hidden = true), 15000);
+  }
+  hushCoach() { clearTimeout(this.coachT); if (this.n?.coach) this.n.coach.hidden = true; }
   /** The cheat panel stays beside the running picture, so every change can be seen at once. */
   cheats(show) {
     if (this.panel && !show) { this.panel.remove(); this.panel = null; return; }
@@ -210,6 +252,7 @@ export class Hud {
   }
   sight(v) {
     this.n.sightName.textContent = v.name; this.n.sightText.textContent = v.text; this.n.sight.style.opacity = 1;
+    this.sightUntil = performance.now() + 9500; this.hushCoach();
     clearTimeout(this.sightT); this.sightT = setTimeout(() => (this.n.sight.style.opacity = 0), 9000);
   }
   /** Table of food; `advice` lists what the body is short of. */
@@ -259,7 +302,8 @@ export class Hud {
       el('div', { className: 'top num' }, ...[['成績', clock(r.t)], ['距離', `${r.ok ? this.plan.length : (r.s / 1000).toFixed(2)} 公里`], [`${this.plan.short} 名次`, r.ok ? `${r.rank} / ${r.size}` : '未完賽'], ['消耗', `${Math.round(r.kcal)} 大卡`]].map(([a, b]) => el('div', {}, a, el('b', { text: b })))),
       el('table', { className: 'num' }, el('tr', {}, ...['分段', '時刻', '累計', '區間配速', '剩餘肝醣'].map((t) => el('th', { text: t }))), ...rows),
       el('p', { text: `一路上吃了：${eaten}` }),
-      el('strong', { text: '這場可以學到的事' }), el('ul', {}, ...r.tips.map((t) => el('li', { text: t }))),
-      el('div', { className: 'stack' }, el('button', { className: 'cta', type: 'button', text: '再跑一次', onclick: () => { this.sheet.remove(); this.act.again(); } }), el('button', { type: 'button', text: '回首頁', onclick: () => this.act.home() })))));
+      el('strong', { text: '這場可以學到的事' }), el('ul', {}, ...r.tips.map(([t, id]) => el('li', {}, t, id && el('button', { type: 'button', className: 'why', text: `看原理：${lesson(id).title}`, onclick: () => this.lesson(id) })))),
+      r.met.length && el('details', {}, el('summary', { text: `這場遇到的 ${r.met.length} 堂課` }), el('div', { className: 'lessons' }, ...r.met.map((id) => el('button', { type: 'button', text: lesson(id).title, onclick: () => this.lesson(id) })))),
+      el('div', { className: 'stack' }, el('button', { className: 'cta', type: 'button', text: '再跑一次', onclick: () => { this.sheet.remove(); this.act.again(); } }), el('button', { type: 'button', text: '跑步教室', onclick: () => this.school() }), el('button', { type: 'button', text: '回首頁', onclick: () => this.act.home() })))));
   }
 }
