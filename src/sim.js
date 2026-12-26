@@ -56,6 +56,7 @@ export class Body {
     this.pause = 0; // seconds still spent at a table
     this.kcal = 0;
     this.taken = {};
+    this.rate = { watt: 0, share: 0, carb: 0, sweat: 0 }; // what is being spent right now: watts, part of it from carbohydrate, g an hour, litres an hour
     this.events = [];
     this.cheat = { pace: 0, tireless: false }; // seconds per kilometre (0 = run honestly), and a body that never tires
   }
@@ -119,11 +120,13 @@ export class Body {
     const share = clamp(0.36 + (e - 0.5) * 1.12, 0.3, 1);
     const need = (watt * dt * share) / 16700; // g carbohydrate
     const absorb = Math.min(this.gut.carb, dt / 60); // about 1 g a minute gets through
+    this.rate = { watt, share, carb: (need / dt) * 3600, sweat: 0 };
     this.gut.carb -= absorb;
     this.gly = clamp(this.gly + absorb - need, 0, GLYCOGEN);
     const sip = Math.min(this.gut.ml, (850 / 3600) * dt);
     this.gut.ml -= sip;
     const sweat = ((0.16 + 0.78 * e * cap * (0.62 + clamp(temp - 10, 0, 20) * 0.045)) * dt * Math.sqrt(this.vth / 3.2)) / 3600;
+    this.rate.sweat = (sweat / dt) * 3600;
     this.loss = Math.max(-0.4, this.loss + sweat - sip / 1000);
     this.na += sweat * 0.85;
     const target = clamp((e - 0.35) * 1.75 * cap + clamp(temp - 16, 0, 14) * 0.055 + Math.max(0, this.dry - 0.015) * 14, 0, 3.6);
@@ -132,7 +135,8 @@ export class Body {
     this.legs = clamp(this.legs + (ds / 42195) * 0.66 * (0.52 + 1.05 * e ** 6) * (1 + down * 5.5 * (this.v / this.vth)), 0, 1.2);
 
     if (this.cramp <= 0 && this.legs > 0.42) {
-      const risk = clamp(this.na - 1.7, 0, 3) * clamp(this.legs - 0.35, 0, 1) * clamp(e - 0.6, 0, 1) * 0.0045;
+      // tired nerves and muscles first, salt a distant second (Miller 2022)
+      const risk = clamp(this.legs - 0.42, 0, 1) * clamp(e - 0.6, 0, 1) * (0.28 + 0.1 * clamp(this.na - 1.7, 0, 3)) * 0.0045;
       if (this.rand() < risk * dt) { this.cramp = 45 + this.rand() * 50; this.events.push('cramp'); }
     }
     const beat = 62 + 122 * clamp(e * 0.93, 0, 1.05) + this.heat * 4 + Math.max(0, this.dry) * 190;

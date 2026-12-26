@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { Field, makeRace } from './race.js';
 import { makeRoom, squeeze } from './raceday.js';
-import { Body, ITEMS, airTemp, clock, wallClock } from './sim.js';
+import { Coach } from './coach.js';
+import { Body, ITEMS, airTemp, clock, pace, wallClock } from './sim.js';
 import { clamp, lerp, smooth } from './util.js';
 
 const KIT = { top: 0x0f8f96, trim: 0xf4f4f0, shoe: 0xff5a1f, cap: 0xf4f4f0, glasses: false, bib: true, no: 2026, tall: 1, wide: 1 };
@@ -18,7 +19,7 @@ export class Game {
     this.world = world; this.hud = hud; this.sound = sound; this.course = world.course;
     this.mode = 'menu'; this.beat = 0; this.scenic = true; this.first = true; this.paused = false;
     this.bob = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.2 : 0.75; this.yaw = 0; this.pitch = 0; this.real = 0; this.phase = 0; this.lane = this.wantLane = 1.6;
-    this.keys = new Set(); this.cheat = HONEST();
+    this.keys = new Set(); this.cheat = HONEST(); this.coaching = true;
     this.pos = new THREE.Vector3();
     this.choose('loop');
     this.#input();
@@ -37,7 +38,7 @@ export class Game {
   }
   start(level, speed, race = 'loop', runner = 'm') {
     this.choose(race); this.runner = runner; this.cheat = { ...this.cheat, used: this.cheat.on };
-    this.body = new Body(level, Math.random, race); this.setup = { level, race }; this.held = null;
+    this.body = new Body(level, Math.random, race); this.setup = { level, race }; this.held = null; this.coach = new Coach(); this.shown = null;
     this.speed = speed; this.effort = 0.84; this.gels = 4; this.mode = 'race'; this.count = 3.6;
     this.paused = false; this.head = undefined; this.lane = this.wantLane = 1.6; this.beat = 0; this.stirred = this.real; this.skipping = false;
     this.#rules();
@@ -71,6 +72,22 @@ export class Game {
     this.draw(true);
   }
   again() { const { level, race } = this.setup; this.start(level, this.speed, race, this.runner); }
+
+  // ---------- the running school ----------
+  /** The player's body in the words the lessons use; null when no race has been run. */
+  self() {
+    const b = this.body;
+    if (!b || (this.mode === 'menu' && !this.held)) return null;
+    const c = this.cadence(b.v) * 120;
+    return { b, km: b.s / 1000, grade: this.course.grade(Math.min(b.s, this.course.total - 1)), effort: this.effort, temp: airTemp(this.race.start + b.t / 3600), pace: pace(b.v), cadence: c, step: c ? (b.v * 60) / c : 0, gels: this.gels, trace: this.coach.trace, fake: !!b.cheat.pace };
+  }
+  /** The coach's sentence if it is still fresh, otherwise the whole list. */
+  learn() { if (this.mode === 'race' && this.shown && this.real - this.shown.at < 60) this.hud.lesson(this.shown.id); else this.hud.school(); }
+  #advise(real) {
+    if (!this.coaching) return;
+    const h = this.hud, q = this.coach.next(this.self(), real, this.table || this.count > 0 || this.skipping || performance.now() < h.sightUntil);
+    if (q) { this.shown = { id: q.id, at: this.real }; h.coach(q); }
+  }
 
   // ---------- cheats ----------
   setCheat(change) {
@@ -106,6 +123,7 @@ export class Game {
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if (k === 'Escape') { if (this.hud.close() || this.mode !== 'race') return; this.hud.pauseMenu(); return; }
       if (k === '?' || k === '/' || k === 'i') { e.preventDefault(); this.hud.help(); return; }
+      if (k === 'k') { if (this.hud.open) this.hud.close(); else this.learn(); return; }
       if (this.mode !== 'race' || this.hud.open) return;
       if (k === 'b') { this.hud.cheats(); return; }
       if (e.target.closest?.('input, select') && e.key.startsWith('Arrow')) return;
@@ -163,6 +181,7 @@ export class Game {
     let fed = null, over = false;
     while (b.s < to && !over) {
       b.step(0.5, this.effort, this.course.grade(b.s), airTemp(this.race.start + b.t / 3600));
+      this.coach.log(b);
       over = this.#marks();
       if (this.table && this.table !== fed) {
         fed = this.table;
@@ -222,12 +241,14 @@ export class Game {
       const dt = Math.min(left, 0.5);
       left -= dt;
       b.step(dt, this.effort, this.course.grade(b.s), airTemp(this.race.start + b.t / 3600));
+      this.coach.log(b);
       if (this.#marks()) return;
     }
     for (const e of b.events.splice(0)) {
-      const t = { cramp: '抽筋了！先放慢，補鹽和水', wall: '撞牆了：肝醣快用完，趕快補醣並降低強度', dry: '脫水超過 2.5%，下一站多喝水', blown: '氣力放盡，強度太高撐不住了' }[e];
-      h.say(t, true); this.sound.chime(false);
+      const t = { cramp: '抽筋了！先放慢，把肌肉慢慢拉長', wall: '撞牆了：肝醣快用完，趕快補醣並降低強度', dry: '脫水超過 2.5%，下一站多喝水', blown: '氣力放盡，強度太高撐不住了' }[e];
+      h.say(t, true); this.sound.chime(false); this.coach.event(e);
     }
+    this.#advise(real);
   }
   /** Split times, tables, sights, cut-offs. Returns true when the race is over. */
   #marks() {
@@ -247,27 +268,29 @@ export class Game {
     if (b.s >= this.course.total) { b.s = this.course.total; this.#split(end); this.#end(true); return true; }
     return false;
   }
+  /** Metres on the level that would have cost as much as the course up to here. */
+  #even(km) { const eq = this.course.eq; return eq[Math.min(eq.length - 1, Math.round(km * 50))]; }
   #split(km) {
     const p = this.splits.at(-1) ?? { km: 0, t: 0 }, b = this.body;
-    this.splits.push({ km, t: b.t, v: ((km - p.km) * 1000) / (b.t - p.t), gly: b.gly });
+    this.splits.push({ km, t: b.t, v: ((km - p.km) * 1000) / (b.t - p.t), flat: (this.#even(km) - this.#even(p.km)) / (b.t - p.t), gly: b.gly });
   }
   #end(ok, title = '', line = '') {
-    const b = this.body, tips = [];
+    const b = this.body, tips = [], tip = (text, id) => tips.push([text, id]);
     this.mode = 'done'; this.table = null;
     this.field.update(b.t);
-    const first = this.splits[0]?.v, rest = this.splits.slice(1, 6).reduce((s, q, _, a) => s + q.v / a.length, 0);
-    if (first && rest && first > rest * 1.07) tips.push('前 5 公里明顯比後面快。起跑人多又是緩坡，刻意壓低一點，後段會省下更多時間。');
-    if (b.gly < 60) tips.push(`肝醣幾乎見底。這場燒掉約 ${Math.round(b.kcal)} 大卡，身體只存得下一部分，每 30 到 40 分鐘要補 20 到 30 克醣。`);
-    if (b.dry > 0.025) tips.push('脫水超過體重 2.5%，心率會上升、配速會掉。每一站都喝一杯比渴了再灌有用。');
-    if (b.na > 2.4) tips.push('流失的鈉補得不夠，抽筋風險變高。運動飲料、鹽、熱湯都能補。');
-    if (b.legs > 0.85) tips.push(this.race.id === 'loop' ? '雙腿耗損很重。玄奘寺到頭社的長下坡如果衝太快，最後 3 公里的爬坡就要還。' : '雙腿耗損很重。30 公里前的長下坡如果衝太快，最後 9 公里的爬坡就要還。');
-    if (!ok) tips.push((this.race.id === 'loop' ? '頭社到隧道還要爬升約 150 公尺' : '最後 10 公里幾乎都在爬坡') + '，前段要替它留時間。把強度往上調 3% 到 5%，或在補給站少停幾秒，都能多換幾分鐘。');
-    if (this.cheat.used) tips.splice(0, 9, '這場用過外掛，成績和名次只供參考。想知道自己真正的實力，到首頁把外掛關掉再跑一次。');
-    if (!tips.length) tips.push(this.race.id === 'loop' ? '配速和補給都很穩。想更快，可以把玄奘寺之後的下坡放輕鬆，把力氣留給頭社之後的最後一段爬坡。' : '配速和補給都很穩。想更快，可以把 26 到 32 公里的下坡放輕鬆，把力氣留給回程爬坡。');
+    const first = this.splits[0]?.flat, rest = this.splits.slice(1, 6).reduce((s, q, _, a) => s + q.flat / a.length, 0); // hills taken out
+    if (first && rest && first > rest * 1.07) tip('把坡度算進去，前 5 公里的力氣還是明顯比後面重。起跑刻意壓低一點，後段會省下更多時間。', 'pace');
+    if (b.gly < 60) tip(`肝醣幾乎見底。這場燒掉約 ${Math.round(b.kcal)} 大卡，身體只存得下一部分，每 20 到 30 分鐘要補一包能量膠或一根香蕉，約 25 克醣。`, 'wall');
+    if (b.dry > 0.025) tip('脫水超過體重 2.5%，心率會上升、配速會掉。每一站渴了就喝幾口，比忍到最後再灌有用。', 'drink');
+    if (b.na > 2.4) tip('流失的鈉補得不多。流很多汗的長距離，可以用運動飲料、鹽或熱湯補一點。', 'salt');
+    if (b.legs > 0.85) tip(this.race.id === 'loop' ? '雙腿耗損很重。玄奘寺到頭社的長下坡如果衝太快，最後 3 公里的爬坡就要還。' : '雙腿耗損很重。30 公里前的長下坡如果衝太快，最後 9 公里的爬坡就要還。', 'downhill');
+    if (!ok) tip((this.race.id === 'loop' ? '頭社到隧道還要爬升約 150 公尺' : '最後 10 公里幾乎都在爬坡') + '，前段要替它留時間。把強度往上調 3% 到 5%，或在補給站少停幾秒，都能多換幾分鐘。', 'uphill');
+    if (this.cheat.used) tips.splice(0, 9, ['這場用過外掛，成績和名次只供參考。想知道自己真正的實力，到首頁把外掛關掉再跑一次。']);
+    if (!tips.length) tip(this.race.id === 'loop' ? '配速和補給都很穩。想更快，可以把玄奘寺之後的下坡放輕鬆，把力氣留給頭社之後的最後一段爬坡。' : '配速和補給都很穩。想更快，可以把 26 到 32 公里的下坡放輕鬆，把力氣留給回程爬坡。', 'downhill');
     const goal = b.goal, loop = this.race.id === 'loop', at = wallClock(b.t, this.race.start);
     if (ok) line = b.t <= goal ? `達成 ${clock(goal)} 的目標，在 ${at} 回到向山。` : `在 ${at} 回到向山，比目標慢 ${clock(b.t - goal)}。`;
     this.sound.chime(ok);
-    this.hud.finish({ ok, cheated: this.cheat.used, title, line, t: b.t, s: b.s, rank: this.field.rank(b.s), size: this.field.size, kcal: b.kcal, splits: this.splits, taken: b.taken, tips });
+    this.hud.finish({ ok, cheated: this.cheat.used, title, line, t: b.t, s: b.s, rank: this.field.rank(b.s), size: this.field.size, kcal: b.kcal, splits: this.splits, taken: b.taken, tips, met: this.coach.seen });
   }
 
   // ---------- picture ----------
@@ -364,13 +387,15 @@ export class Game {
     w.render(7.05, this.pos, this.real);
   }
 
+  /** Strides a second (two steps each). */
+  cadence(v) { return v > 0.3 ? clamp(1.05 + v * 0.13, 1, 2.4) * (v < 2 ? 0.8 : 1) : 0; }
   frame(real) {
     this.real += real;
     if (this.mode === 'race' && !this.paused && !this.hud.open) {
       this.advance(real);
       this.lane += clamp(this.wantLane - this.lane, -real * 2.2, real * 2.2);
       // feet keep a human rhythm even when the clock is fast
-      const v = this.body.v, cad = v > 0.3 ? clamp(1.05 + v * 0.13, 1, 2.4) * (v < 2 ? 0.8 : 1) : 0, before = this.beat;
+      const v = this.body.v, cad = this.cadence(v), before = this.beat;
       this.beat += real * cad;
       const off = this.world.crowd.footfall(ME[this.runner].who, stride(v)), k = Math.floor((this.beat - off) * 2);
       if (Math.floor((before - off) * 2) !== k) {
