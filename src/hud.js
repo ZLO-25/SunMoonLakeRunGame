@@ -23,7 +23,14 @@ export const KEYS = [
   ['看風景', [['拖曳滑鼠', '轉頭看四周'], ['N', '跳到下一個景點'], ['C', '換成自己的眼睛或後方視角'], ['V', '頭部晃動多或少'], ['H', '收起全部介面，再按一次回來']]],
   ['時間與系統', [['Z X', '時間變慢、變快'], ['空白鍵', '暫停、繼續'], ['M', '聲音開關'], ['B', '打開外掛面板'], ['?', '看這份操作說明'], ['K', '跑步教室：看現在這件事的原理'], ['Esc', '選單：繼續、重來、回首頁']]],
 ];
-const table = () => el('div', { className: 'keys' }, ...KEYS.map(([t, list]) => el('div', {}, el('strong', { text: t }), ...list.map(([k, v]) => el('span', {}, el('kbd', { text: k }), v)))));
+/** The same for a phone, where there are no keys. */
+const TOUCH = [
+  ['跑步', [['− ＋', '加減強度，也可以拉中間的滑桿'], ['← →', '往左、往右移動'], ['補給站', '點想拿的東西，再點「繼續跑」']]],
+  ['看風景', [['點一下畫面', '收起或叫出介面'], ['拖曳畫面', '轉頭看四周'], ['下一個景點', '快轉到下一個景點前']]],
+  ['時間與系統', [['1× 5×', '時間變慢、變快'], ['跑步教室', '看現在這件事的原理'], ['回首頁', '進度會留著，可以接著跑']]],
+];
+export const touch = globalThis.matchMedia?.('(pointer: coarse)').matches;
+const table = () => el('div', { className: 'keys' }, ...(touch ? TOUCH : KEYS).map(([t, list]) => el('div', {}, el('strong', { text: t }), ...list.map(([k, v]) => el('span', {}, el('kbd', { text: k }), v)))));
 const PACES = [[0, '照體力跑'], [240, '4:00'], [180, '3:00'], [120, '2:00'], [60, '1:00'], [30, '0:30'], [10, '0:10']];
 const HOURS = [[null, '跟著比賽'], [6.35, '日出 06:20'], [8.5, '早晨 08:30'], [12, '正午 12:00'], [16.9, '夕陽 16:55']];
 const WEATHER = [[null, '跟著早晨'], ['clear', '大晴天'], ['cloudy', '多雲'], ['fog', '濃霧']];
@@ -124,7 +131,7 @@ export class Hud {
   // ---------- sheets over the race; the race waits while one is open ----------
   #over(title, ...kids) {
     this.close();
-    this.root.append(this.open = el('section', { id: 'over', role: 'dialog', 'aria-label': title, onclick: (e) => { if (e.target === this.open) this.close(); } }, el('div', { className: 'in' }, el('h2', { text: title }), ...kids)));
+    this.root.append(this.open = el('section', { id: 'over', role: 'dialog', 'aria-label': title, onclick: (e) => { if (e.target === this.open) this.close(); } }, el('div', { className: 'in' }, el('header', {}, el('h2', { text: title }), el('button', { type: 'button', className: 'x', text: '關閉', title: '關閉 (Esc)', onclick: () => this.close() })), ...kids)));
     this.open.querySelector('.cta')?.focus({ preventScroll: true });
   }
   /** Returns true when something was open. */
@@ -132,7 +139,7 @@ export class Hud {
   help() {
     if (this.open?.dataset.kind === 'help') { this.close(); return; }
     this.#over('操作說明', el('p', { text: '你控制的是「強度」，速度由強度、坡度和身體狀況決定。左下角任何一條變黃或變紅，就到下一個補給站補那一項。' }), table(),
-      el('p', { text: '下方大圖是全程坡度，顏色越紅代表上坡越陡、越藍代表下坡越陡；滑鼠移上去看每一點的海拔與坡度，開外掛後點一下就能傳送過去。' }),
+      el('p', { text: '下方大圖是全程坡度，顏色越紅代表上坡越陡、越藍代表下坡越陡；滑鼠移上去看每一點的海拔與坡度，開外掛後點一下就能傳送過去。', hidden: touch }),
       el('button', { className: 'cta', type: 'button', text: this.live ? '繼續跑' : '關閉', onclick: () => this.close() }));
     this.open.dataset.kind = 'help';
   }
@@ -149,7 +156,7 @@ export class Hud {
   /** Every lesson, the ones met in this race marked. */
   school() {
     const met = this.act.met(), on = this.act.coaching(), groups = [...new Set(LESSONS.map((q) => q.group))];
-    this.#over('跑步教室', el('p', { text: '跑步時身體裡在發生什麼、為什麼、該怎麼做。跑到對的時候，教練會跳出一句話，按 K 就能暫停下來看原理。' }),
+    this.#over('跑步教室', el('p', { text: `跑步時身體裡在發生什麼、為什麼、該怎麼做。跑到對的時候，教練會跳出一句話，${touch ? '點它' : '按 K '}就能暫停下來看原理。` }),
       ...groups.flatMap((t) => [el('h3', { text: t }), el('div', { className: 'lessons' }, ...LESSONS.filter((q) => q.group === t).map((q) => el('button', { type: 'button', onclick: () => this.lesson(q.id) }, q.title, met.includes(q.id) && el('small', { text: '這場遇到過' }))))]),
       el('p', { className: 'credit', text: '內容依論文與學會聲明整理，每一堂下面都有來源。這是教學，不是醫療建議；有慢性病、正在用藥或身體不舒服，請先問醫師。' }),
       el('div', { className: 'stack' }, el('button', { className: 'cta', type: 'button', text: this.live ? '繼續跑' : '關閉', onclick: () => this.close() }),
@@ -176,7 +183,7 @@ export class Hud {
   /** One sentence from the coach, for as long as it takes to read it. */
   coach(q) {
     const n = this.n.coach;
-    n.replaceChildren(el('small', { text: '教練' }), el('strong', { text: q.title }), el('span', { text: q.tip }), el('em', {}, el('kbd', { text: 'K' }), ' 暫停，看原理'));
+    n.replaceChildren(el('small', { text: '教練' }), el('strong', { text: q.title }), el('span', { text: q.tip }), touch ? el('em', { text: '點這裡暫停，看原理' }) : el('em', {}, el('kbd', { text: 'K' }), ' 暫停，看原理'));
     n.hidden = false;
     clearTimeout(this.coachT); this.coachT = setTimeout(() => (n.hidden = true), 15000);
   }

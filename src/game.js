@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Field, makeRace } from './race.js';
 import { makeRoom, squeeze } from './raceday.js';
 import { Coach } from './coach.js';
+import { touch } from './hud.js';
 import { Body, ITEMS, airTemp, clock, pace, wallClock } from './sim.js';
 import { clamp, lerp, smooth } from './util.js';
 
@@ -143,13 +144,18 @@ export class Game {
     });
     addEventListener('keyup', (e) => this.keys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key));
     addEventListener('blur', () => this.keys.clear());
-    let drag = null;
-    view.addEventListener('pointerdown', (e) => { drag = [e.clientX, e.clientY]; view.setPointerCapture(e.pointerId); });
+    let drag = null, tap = null;
+    view.addEventListener('pointerdown', (e) => { drag = [e.clientX, e.clientY]; tap = { x: e.clientX, y: e.clientY, at: this.real, calm: document.body.classList.contains('calm') }; view.setPointerCapture(e.pointerId); });
     addEventListener('pointermove', () => (this.stirred = this.real));
     view.addEventListener('pointermove', (e) => {
       if (!drag) return;
       this.yaw += (drag[0] - e.clientX) * 0.005; this.pitch = clamp(this.pitch + (drag[1] - e.clientY) * 0.003, -0.7, 0.9);
       drag = [e.clientX, e.clientY]; this.looked = this.real;
+    });
+    // a finger's tap on the picture puts the panels away, or brings them back
+    view.addEventListener('pointerup', (e) => {
+      if (e.pointerType === 'mouse' || !tap || this.mode !== 'race' || this.real - tap.at > 0.4 || Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 12) return;
+      this.stirred = tap.calm ? this.real : -99;
     });
     for (const n of ['pointerup', 'pointercancel']) view.addEventListener(n, () => (drag = null));
   }
@@ -232,7 +238,7 @@ export class Game {
       const n = Math.ceil(this.count - 0.6);
       this.count -= real;
       const m = Math.ceil(this.count - 0.6);
-      if (m !== n) { h.say(m > 0 ? String(m) : '起跑！'); this.sound.chime(m <= 0); }
+      if (m !== n) { h.say(m > 0 ? String(m) : touch ? '起跑！點一下畫面就能收起面板' : '起跑！'); this.sound.chime(m <= 0); }
       if (this.count > 0.6) return;
       if (this.count > 0) this.count = 0;
     }

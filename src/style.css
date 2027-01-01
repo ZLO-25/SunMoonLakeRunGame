@@ -87,7 +87,9 @@ kbd{display:inline-block;min-width:26px;padding:0 6px;border-radius:5px;backgrou
 /* sheets over the race: help and the pause menu */
 #over{inset:0;z-index:6;display:grid;place-items:center;padding:20px;background:rgba(4,20,28,.55);pointer-events:auto;overflow:auto;touch-action:pan-y}
 #over .in{width:min(980px,100%);background:#0b2c39;border-radius:18px;padding:24px 28px 28px}
-#over h2{margin:0 0 6px;font-size:28px}
+#over header{position:sticky;top:0;z-index:1;display:flex;gap:12px;align-items:center;margin:-24px -28px 6px;padding:18px 28px 10px;background:#0b2c39;border-radius:18px 18px 0 0}
+#over h2{margin:0;font-size:28px;line-height:1.25;flex:1}
+#over .x{background:rgba(255,255,255,.14);padding:0 18px;flex:none}#over .x:hover{background:var(--lake)}
 #over p{margin:0 0 6px;max-width:46em}
 #over .cta{margin-top:18px}
 .stack{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -112,7 +114,7 @@ blockquote{margin:22px 0 0;padding:2px 0 2px 16px;border-left:4px solid var(--go
 #done details{margin:0 0 16px}#done summary{cursor:pointer;margin-bottom:8px;pointer-events:auto}
 /* cheats, beside the running picture */
 #cheat{top:118px;left:14px;width:min(400px,calc(100vw - 28px));max-height:calc(100vh - 340px);min-height:260px;overflow:auto;pointer-events:auto;touch-action:pan-y;z-index:3;background:rgba(8,32,42,.95)}
-#cheat header{display:flex;gap:8px;align-items:center}#cheat h2{margin:0;font-size:22px;flex:1}
+#cheat header{display:flex;gap:8px;align-items:center;position:sticky;top:-10px;z-index:1;margin:-10px -14px 0;padding:10px 14px 6px;background:#08202a}#cheat h2{margin:0;font-size:22px;flex:1}
 #cheat h3{margin:12px 0 5px;font-size:14px;font-weight:700;opacity:.9}
 #cheat p{margin:0;font-size:14px}
 #cheat .picks{gap:6px}#cheat .picks button,#cheat header button{min-height:40px;padding:4px 11px;font-size:15px}
@@ -165,12 +167,24 @@ blockquote{margin:22px 0 0;padding:2px 0 2px 16px;border-left:4px solid var(--go
  #station{top:104px;bottom:auto;max-height:calc(100vh - 74px);width:340px;background:rgba(8,32,42,.92);z-index:1}
  #station .grid button{min-height:44px;font-size:14px}
 }
-@media (pointer:coarse){.keys{display:none}#station:not([hidden])~#pads{display:none}#pads{display:flex;left:0;right:0;top:52%;justify-content:space-between;padding:0 10px}#pads button{width:56px;height:56px;font-size:24px}}
+@media (pointer:coarse){#station:not([hidden])~#pads{display:none}#pads{display:flex;left:0;right:0;top:52%;justify-content:space-between;padding:0 10px}#pads button{width:56px;height:56px;font-size:24px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 
 /* on a computer the start button waits over the lake, in sight however tall the menu is */
 @media (min-width: 1000px) { #menu .go { position: fixed; right: 6vw; bottom: 48px; max-width: 44vw; justify-content: flex-end; } #menu .cta { font-size: 24px; min-height: 72px; padding: 6px 44px; box-shadow: 0 10px 30px rgba(4, 20, 28, .5); } #menu .cta.back { background: #f4f7f6; } #menu .school { font-size: 18px; min-height: 72px; padding: 6px 26px; line-height: 1.3; background: rgba(8, 32, 42, .88); } }
 .school small { display: block; font-size: 13px; opacity: .85; }
+/* on a phone or a small window it waits along the bottom edge, so the way out of this page is always in reach */
+@media (max-width: 999.9px) {
+ #menu { padding-bottom: 104px; }
+ #menu .go { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1; gap: 8px; flex-wrap: nowrap; padding: 22px 14px 14px; background: linear-gradient(transparent, #06222c 30%); }
+ #menu .go button { flex: 1 1 auto; min-height: 56px; padding: 4px 10px; font-size: 18px; line-height: 1.25; }
+ #menu .go .back { background: #f4f7f6; }
+ #menu .go .school { flex: 0 1 auto; background: #1b4250; }
+ #menu .go small { font-size: 12px; } #menu .school small { display: none; }
+ #over { padding: 10px; } #over .in { padding: 20px 18px; } #over header { margin: -20px -18px 6px; padding: 12px 18px 8px; } #over h2 { font-size: 23px; }
+ #sight, #coach { z-index: 2; background: rgba(8, 32, 42, .94); }
+ #say { z-index: 3; top: 56%; width: max-content; max-width: 88vw; background: rgba(8, 32, 42, .94); }
+}
 /* H: nothing but the view */
 .bare #ui > :not(#station, #say, #over, .sheet) { opacity: 0; pointer-events: none; }
 
@@ -180,6 +194,8 @@ blockquote{margin:22px 0 0;padding:2px 0 2px 16px;border-left:4px solid var(--go
 .calm:not(.bare) #mini { opacity: .92; }
 .calm #ui > :not(#station, #say, #sight, #coach, #mini, #veil, #corner, #cheat, #over, .sheet) { opacity: 0; }
 .calm #ui > #corner { opacity: .62; }
-.calm #ui > #dash { pointer-events: none; }
+/* a panel that cannot be seen must not catch a finger either */
+.calm #ui > :is(#time, #tools, #dash, #map, #pads), .calm #ui > :is(#time, #tools, #dash, #map, #pads) * { pointer-events: none; }
 #veil { inset: 0; background: #04161c; opacity: 0; transition: opacity .4s; display: grid; place-content: center; font-size: 26px; font-weight: 700; z-index: 5; }
 @media (min-width: 1700px) and (min-height: 900px) { .sheet .in { width: min(860px, 100%); } }
+@media (max-width: 380px) { #menu .go button { font-size: 16px; padding: 4px 6px; } }
