@@ -25,16 +25,19 @@ button[aria-pressed=true]{background:var(--gold);color:#13303a;font-weight:700}
 .row{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 #tools button{padding:0 12px;font-size:15px}
 /* place card */
-#sight{top:104px;left:14px;max-width:min(330px,42vw);transition:opacity .5s}
+#sight{top:104px;left:14px;max-width:min(330px,42vw);padding-right:48px;opacity:0;transition:opacity .5s}#sight.on{opacity:1}#sight:not(.on) .x{display:none}
+:is(#sight,#coach) .x{position:absolute;top:0;right:0;width:44px;padding:0;font-size:24px;line-height:1;background:none}:is(#sight,#coach) .x:hover{background:rgba(255,255,255,.16)}
 #sight strong{display:block;font-size:20px}
 #sight span{font-size:15px}
 /* the coach takes the place card's corner once the place has been read */
-#coach{top:104px;left:14px;width:min(350px,calc(100vw - 28px));height:auto;text-align:left;line-height:1.45;display:grid;gap:2px;border-left:5px solid var(--gold);border-radius:4px 14px 14px 4px;padding:12px 16px}
+#coach{top:104px;left:14px;width:min(350px,calc(100vw - 28px));border-left:5px solid var(--gold);border-radius:4px 14px 14px 4px;padding:0}
+#coach>button:first-child{width:100%;height:auto;text-align:left;line-height:1.45;display:grid;gap:2px;padding:12px 46px 12px 16px;background:none;border-radius:inherit}#coach>button:first-child:hover{background:var(--lake)}
 #coach small{font-size:13px;color:var(--gold);font-weight:700}#coach strong{font-size:19px;line-height:1.3}#coach span{font-size:16px}
 #coach em{font-style:normal;font-size:14px;opacity:.9;margin-top:4px}
 kbd{display:inline-block;min-width:26px;padding:0 6px;border-radius:5px;background:rgba(255,255,255,.18);font:inherit;font-size:14px;text-align:center}
 #say{top:26%;left:50%;transform:translateX(-50%);font-size:20px;font-weight:700;text-align:center;max-width:80vw;transition:opacity .4s}
 #say.bad{background:rgba(150,46,18,.88)}
+#resume{top:38%;left:50%;transform:translateX(-50%);z-index:4;line-height:1.25;box-shadow:0 10px 30px rgba(4,20,28,.5)}#ui:has(#over) #resume{display:none}
 /* bottom band */
 #dash{left:0;right:0;bottom:0;padding:34px 14px 12px;background:linear-gradient(transparent,rgba(5,24,32,.86) 34%);display:grid;grid-template-columns:minmax(240px,320px) minmax(0,1fr) minmax(210px,260px);gap:10px 22px;align-items:end}
 #body{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:3px 10px;font-size:14px;align-items:center}
@@ -60,7 +63,7 @@ kbd{display:inline-block;min-width:26px;padding:0 6px;border-radius:5px;backgrou
 #profile,#ahead{height:138px;width:100%;display:block}
 #profile{cursor:crosshair}
 /* station */
-#station{z-index:1;right:14px;bottom:300px;width:min(330px,88vw);max-height:calc(100vh - 470px);overflow:auto;touch-action:pan-y;pointer-events:auto}
+#station{z-index:1;right:14px;bottom:300px;width:min(330px,88vw);max-height:calc(100% - 470px);overflow:auto;touch-action:pan-y;pointer-events:auto}
 #station h2{margin:0;font-size:19px}
 #station p{margin:2px 0 8px;font-size:14px;opacity:.9}
 #station .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
@@ -68,7 +71,8 @@ kbd{display:inline-block;min-width:26px;padding:0 6px;border-radius:5px;backgrou
 #station .grid button:hover{background:var(--lake)}
 #station .grid small{display:block;font-size:13px;opacity:.85}
 #station .grid button.good{box-shadow:inset 0 0 0 2px var(--gold)}
-#station .go{width:100%;margin-top:8px;background:var(--gold);color:#13303a;font-weight:700}
+#station .go:hover{background:#ffd865}
+#station .go{position:sticky;bottom:0;display:block;width:100%;margin-top:8px;background:var(--gold);color:#13303a;font-weight:700}
 /* start and finish sheets */
 .sheet{inset:0;overflow:auto;pointer-events:auto;touch-action:pan-y;display:grid;align-items:center;justify-items:start;padding:28px clamp(16px,6vw,90px);background:linear-gradient(90deg,rgba(6,34,44,.93) 0,rgba(6,34,44,.78) 46%,rgba(6,34,44,.12) 78%)}
 .sheet .in{width:min(620px,100%)}
@@ -113,7 +117,7 @@ blockquote{margin:22px 0 0;padding:2px 0 2px 16px;border-left:4px solid var(--go
 #done .why{display:inline-block;min-height:32px;margin-left:8px;padding:0 10px;font-size:14px;background:rgba(255,255,255,.14)}
 #done details{margin:0 0 16px}#done summary{cursor:pointer;margin-bottom:8px;pointer-events:auto}
 /* cheats, beside the running picture */
-#cheat{top:118px;left:14px;width:min(400px,calc(100vw - 28px));max-height:calc(100vh - 340px);min-height:260px;overflow:auto;pointer-events:auto;touch-action:pan-y;z-index:3;background:rgba(8,32,42,.95)}
+#cheat{top:118px;left:14px;width:min(400px,calc(100vw - 28px));max-height:calc(100% - 340px);min-height:260px;overflow:auto;pointer-events:auto;touch-action:pan-y;z-index:3;background:rgba(8,32,42,.95)}
 #cheat header{display:flex;gap:8px;align-items:center;position:sticky;top:-10px;z-index:1;margin:-10px -14px 0;padding:10px 14px 6px;background:#08202a}#cheat h2{margin:0;font-size:22px;flex:1}
 #cheat h3{margin:12px 0 5px;font-size:14px;font-weight:700;opacity:.9}
 #cheat p{margin:0;font-size:14px}
@@ -135,7 +139,7 @@ blockquote{margin:22px 0 0;padding:2px 0 2px 16px;border-left:4px solid var(--go
 #done td,#done th{padding:5px 8px;text-align:right;border-bottom:1px solid rgba(255,255,255,.16);font-weight:500}
 #done th:first-child,#done td:first-child{text-align:left}
 #done ul{margin:0 0 16px;padding-left:1.2em}
-#map{right:14px;bottom:306px;height:min(230px,calc(100vh - 480px));aspect-ratio:19/23;border-radius:14px;background:var(--glass)}
+#map{right:14px;bottom:306px;height:min(230px,calc(100% - 480px));aspect-ratio:19/23;border-radius:14px;background:var(--glass)}
 #pads{display:none}
 @media (max-width:900px){
  #dash{grid-template-columns:minmax(170px,1fr) minmax(0,1.3fr) minmax(170px,1fr);gap:6px 14px}
@@ -148,12 +152,12 @@ blockquote{margin:22px 0 0;padding:2px 0 2px 16px;border-left:4px solid var(--go
  #pace{grid-column:1/-1;order:-1}#map{display:none}
  #time{right:14px}#time b{font-size:26px}
  #corner{top:88px;left:14px;right:auto}#corner button{padding:0 11px}#relief{grid-template-columns:minmax(0,1fr)}#profile,#relief .bands{display:none}
- #cheat{top:140px;max-height:44vh}
+ #cheat{top:140px;max-height:44%}
  #tools{top:138px;left:14px;flex-direction:row;flex-wrap:wrap;align-items:flex-start;justify-content:space-between}
  #tools button{padding:0 9px;font-size:14px}
  #sight,#coach{top:242px;max-width:none;right:14px;width:auto}#ui:has(#station:not([hidden])) :is(#sight,#coach){visibility:hidden}
  .lesson{grid-template-columns:minmax(0,1fr)}
- #station{bottom:352px;left:50%;right:auto;translate:-50% 0;max-height:calc(100vh - 470px)}
+ #station{bottom:352px;left:50%;right:auto;translate:-50% 0;max-height:calc(100% - 470px)}
 }
 @media (max-height:500px){
  #dash{grid-template-columns:minmax(170px,230px) minmax(0,1fr) minmax(170px,230px);padding:20px 14px 8px}
@@ -163,8 +167,8 @@ blockquote{margin:22px 0 0;padding:2px 0 2px 16px;border-left:4px solid var(--go
  #corner button{min-height:36px;font-size:13px}#tools{top:56px;flex-direction:row}#tools button{font-size:13px;padding:0 8px}#tools .row{flex-wrap:nowrap}
  #time{padding:6px 12px}#time b{font-size:22px}#time span{font-size:13px}
  #sight,#coach{top:84px}#sight strong{font-size:16px}#sight span{font-size:13px}
- #cheat{top:66px;max-height:calc(100vh - 74px);min-height:0}
- #station{top:104px;bottom:auto;max-height:calc(100vh - 74px);width:340px;background:rgba(8,32,42,.92);z-index:1}
+ #cheat{top:66px;max-height:calc(100% - 74px);min-height:0}
+ #station{top:104px;bottom:auto;max-height:calc(100% - 74px);width:340px;background:rgba(8,32,42,.92);z-index:1}
  #station .grid button{min-height:44px;font-size:14px}
 }
 @media (pointer:coarse){#station:not([hidden])~#pads{display:none}#pads{display:flex;left:0;right:0;top:52%;justify-content:space-between;padding:0 10px}#pads button{width:56px;height:56px;font-size:24px}}
@@ -192,10 +196,41 @@ blockquote{margin:22px 0 0;padding:2px 0 2px 16px;border-left:4px solid var(--go
 #ui > * { transition: opacity .6s; }
 #mini { left: 0; right: 0; bottom: 14px; text-align: center; font-size: 17px; text-shadow: 0 1px 5px rgba(0, 0, 0, .75); opacity: 0; }
 .calm:not(.bare) #mini { opacity: .92; }
-.calm #ui > :not(#station, #say, #sight, #coach, #mini, #veil, #corner, #cheat, #over, .sheet) { opacity: 0; }
+.calm #ui > :not(#station, #say, #sight, #coach, #mini, #veil, #corner, #cheat, #resume, #over, .sheet) { opacity: 0; }
 .calm #ui > #corner { opacity: .62; }
 /* a panel that cannot be seen must not catch a finger either */
 .calm #ui > :is(#time, #tools, #dash, #map, #pads), .calm #ui > :is(#time, #tools, #dash, #map, #pads) * { pointer-events: none; }
 #veil { inset: 0; background: #04161c; opacity: 0; transition: opacity .4s; display: grid; place-content: center; font-size: 26px; font-weight: 700; z-index: 5; }
 @media (min-width: 1700px) and (min-height: 900px) { .sheet .in { width: min(860px, 100%); } }
 @media (max-width: 380px) { #menu .go button { font-size: 16px; padding: 4px 6px; } }
+
+/* ---------- phones ----------
+   Two buttons never leave the top right corner; the panels open and close under them and do nothing by themselves. */
+@media (pointer: coarse) {
+ #corner, #corner button { opacity: 1 !important; }
+ #corner { top: 14px; right: 14px; left: auto; z-index: 2; }
+ #corner button { min-height: 44px; padding: 0 16px; font-size: 16px; background: rgba(8, 32, 42, .86); }
+ #pace { pointer-events: none; } #effort { pointer-events: auto; }
+ #time { top: 14px; left: 14px; right: auto; }
+ .calm #ui > :is(#sight, #coach) { top: 70px; }
+ #cheat { top: 66px; max-height: calc(100% - 80px); }
+ #resume { top: 44%; }
+ #done .stack { flex-wrap: nowrap; gap: 8px; position: sticky; bottom: -28px; padding: 14px 0 18px; background: #0a2f3d; }
+ #done .stack button { flex: 1 1 auto; padding: 0 8px; font-size: 17px; }
+ #station { bottom: 14px; max-height: calc(100% - 84px); background: rgba(8, 32, 42, .94); }
+}
+@media (pointer: coarse) and (max-width: 640px) {
+ #time { top: 66px; right: 14px; padding: 6px 14px; }
+ #tools { top: 140px; }
+ #pads { top: 250px; } #pads button { height: 48px; }
+ #sight, #coach { top: 140px; }
+ #say { top: 46%; }
+ #ahead { display: none; }
+ #cheat { max-height: 62%; }
+ #station { max-height: 62%; } #ui:has(#station:not([hidden])) #dash { visibility: hidden; }
+}
+@media (pointer: coarse) and (max-height: 500px) {
+ #station { top: 66px; bottom: auto; max-height: calc(100% - 76px); }
+ #tools { top: 66px; }
+}
+@media (pointer: coarse) and (max-width: 360px) { #tools .row { gap: 5px; } #tools button { padding: 0 5px; font-size: 13px; } #pads { top: 242px; } #pads button { height: 44px; } #body { gap: 0 8px; } #cut { font-size: 12px; } #time { column-gap: 10px; padding: 6px 10px; } }
