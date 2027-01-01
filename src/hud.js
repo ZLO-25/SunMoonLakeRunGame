@@ -16,6 +16,8 @@ export function el(tag, props = {}, ...kids) {
   n.append(...kids.filter(Boolean));
   return n;
 }
+/** New text on a button only when it differs: WebKit drops a click whose text was swapped between press and release. */
+const put = (b, t) => { if (b.textContent !== t) b.textContent = t; };
 const press = (b, on) => b.setAttribute('aria-pressed', on);
 /** Every control in one place: the title page and the help sheet both read from here. */
 export const KEYS = [
@@ -26,8 +28,8 @@ export const KEYS = [
 /** The same for a phone, where there are no keys. */
 const TOUCH = [
   ['跑步', [['− ＋', '加減強度，也可以拉中間的滑桿'], ['← →', '往左、往右移動'], ['補給站', '點想拿的東西，再點「繼續跑」']]],
-  ['看風景', [['點一下畫面', '收起或叫出介面'], ['拖曳畫面', '轉頭看四周'], ['下一個景點', '快轉到下一個景點前']]],
-  ['時間與系統', [['1× 5×', '時間變慢、變快'], ['跑步教室', '看現在這件事的原理'], ['回首頁', '進度會留著，可以接著跑']]],
+  ['看風景', [['收起面板', '只留風景，再點「打開面板」就回來'], ['點一下畫面', '和上面那顆按鈕一樣'], ['拖曳畫面', '轉頭看四周，不會叫出面板'], ['下一個景點', '快轉到下一個景點前']]],
+  ['時間與系統', [['1× 5×', '時間變慢、變快'], ['選單', '繼續跑、跑步教室、操作說明、外掛、回首頁'], ['×', '關掉景點和教練的卡片']]],
 ];
 export const touch = globalThis.matchMedia?.('(pointer: coarse)').matches;
 const table = () => el('div', { className: 'keys' }, ...(touch ? TOUCH : KEYS).map(([t, list]) => el('div', {}, el('strong', { text: t }), ...list.map(([k, v]) => el('span', {}, el('kbd', { text: k }), v)))));
@@ -84,9 +86,12 @@ export class Hud {
     this.course = course; this.plan = race;
     const $ = (this.n = {});
     const gauge = (k, name) => [el('span', { text: name }), $[k + 'Box'] = el('i', {}, $[k] = el('u')), $[k + 'T'] = el('em', { className: 'num' })];
+    const x = (title, off) => el('button', { type: 'button', className: 'x', text: '×', title, 'aria-label': title, onclick: off });
     this.live = [
       el('div', { id: 'time', className: 'panel' }, $.clock = el('b', { className: 'num' }), $.wall = el('span', { className: 'num' }), $.cut = el('div', { id: 'cut', className: 'num' })),
-      el('div', { id: 'corner' },
+      // on a phone two buttons stay in the same corner all race long: the panels, and everything else
+      touch ? el('div', { id: 'corner' }, $.stow = el('button', { type: 'button', onclick: () => this.act.stow() }), el('button', { type: 'button', text: '選單', onclick: () => this.pauseMenu() }))
+      : el('div', { id: 'corner' },
         el('button', { type: 'button', text: '回首頁', title: '回到首頁，這場會保留，可以接著跑', onclick: () => this.act.home() }),
         el('button', { type: 'button', text: '跑步教室', title: '看現在這件事的原理 (K)', onclick: () => this.act.learn() }),
         el('button', { type: 'button', text: '操作說明', title: '看所有按鍵 (?)', onclick: () => this.help() }),
@@ -99,8 +104,9 @@ export class Hud {
           el('button', { type: 'button', text: '視角', title: '第三人稱／第一人稱 (C)', onclick: () => this.act.camera() }),
           $.sound = el('button', { type: 'button', text: '聲音', onclick: () => this.act.sound() }),
           $.pause = el('button', { type: 'button', text: '暫停', onclick: () => this.act.pause() }))),
-      $.sight = el('div', { id: 'sight', className: 'panel' }, $.sightName = el('strong'), $.sightText = el('span')),
-      $.coach = el('button', { id: 'coach', type: 'button', className: 'panel', title: '看原理 (K)', onclick: () => this.act.learn() }),
+      $.sight = el('div', { id: 'sight', className: 'panel' }, $.sightName = el('strong'), $.sightText = el('span'), x('關掉景點卡片', () => this.hushSight())),
+      $.coach = el('div', { id: 'coach', className: 'panel' }, $.advice = el('button', { type: 'button', title: '看原理 (K)', onclick: () => this.act.learn() }), x('關掉教練提示', () => this.hushCoach())),
+      $.resume = el('button', { id: 'resume', className: 'cta', type: 'button', onclick: () => this.act.pause() }, '繼續跑', el('small', { text: '現在暫停中' })),
       $.say = el('div', { id: 'say', className: 'panel', role: 'status' }),
       $.mini = el('div', { id: 'mini', className: 'num' }),
       $.map = el('canvas', { id: 'map', width: 380, height: 460 }),
@@ -123,7 +129,7 @@ export class Hud {
     $.profile.addEventListener('pointerleave', () => (this.relief.hover = null));
     $.profile.addEventListener('click', (e) => this.act.jump(spot(e)));
     this.root.append(...this.live);
-    $.sight.style.opacity = 0; $.say.style.opacity = 0; $.station.hidden = true; $.coach.hidden = true;
+    $.say.style.opacity = 0; $.station.hidden = $.coach.hidden = $.resume.hidden = true;
     this.#mapBase();
   }
   leave() { for (const n of this.live ?? []) n.remove(); this.live = null; this.panel?.remove(); this.panel = null; }
@@ -183,11 +189,16 @@ export class Hud {
   /** One sentence from the coach, for as long as it takes to read it. */
   coach(q) {
     const n = this.n.coach;
-    n.replaceChildren(el('small', { text: '教練' }), el('strong', { text: q.title }), el('span', { text: q.tip }), touch ? el('em', { text: '點這裡暫停，看原理' }) : el('em', {}, el('kbd', { text: 'K' }), ' 暫停，看原理'));
+    this.n.advice.replaceChildren(el('small', { text: '教練' }), el('strong', { text: q.title }), el('span', { text: q.tip }), touch ? el('em', { text: '點這裡暫停，看原理' }) : el('em', {}, el('kbd', { text: 'K' }), ' 暫停，看原理'));
     n.hidden = false;
-    clearTimeout(this.coachT); this.coachT = setTimeout(() => (n.hidden = true), 15000);
+    clearTimeout(this.coachT); this.coachT = setTimeout(() => this.hushCoach(), 15000);
   }
-  hushCoach() { clearTimeout(this.coachT); if (this.n?.coach) this.n.coach.hidden = true; }
+  hushCoach() { clearTimeout(this.coachT); if (!this.n || this.n.coach.hidden) return; this.n.coach.hidden = true; this.cardGone = performance.now(); }
+  hushSight() { clearTimeout(this.sightT); this.sightUntil = 0; if (!this.n?.sight.classList.contains('on')) return; this.n.sight.classList.remove('on'); this.cardGone = performance.now(); }
+  /** Is a card from a sight or the coach up? */
+  carded() { return !!this.n && (this.n.sight.classList.contains('on') || !this.n.coach.hidden); }
+  /** Phones: say on the button what it will do next. */
+  stowed(v) { if (this.n?.stow) { this.n.stow.textContent = v ? '打開面板' : '收起面板'; this.n.stow.setAttribute('aria-expanded', !v); } }
   /** The cheat panel stays beside the running picture, so every change can be seen at once. */
   cheats(show) {
     if (this.panel && !show) { this.panel.remove(); this.panel = null; return; }
@@ -208,7 +219,7 @@ export class Hud {
   }
   #dialText() {
     const p = this.act.cheat().pace;
-    this.dialNote.textContent = p ? `${Math.floor(p / 60)}:${String(Math.round(p % 60)).padStart(2, '0')} 分/公里，時速 ${Math.round(3600 / p)} 公里。↑ ↓ 也能調。` : '拉動滑桿，或按上面的配速。';
+    this.dialNote.textContent = p ? `${Math.floor(p / 60)}:${String(Math.round(p % 60)).padStart(2, '0')} 分/公里，時速 ${Math.round(3600 / p)} 公里。${touch ? '' : '↑ ↓ 也能調。'}` : '拉動滑桿，或按上面的配速。';
   }
   #gauge(k, v, label, good = 0.5, bad = 0.25) {
     const x = clamp(v, 0, 1);
@@ -224,7 +235,7 @@ export class Hud {
       $.cut.textContent = `${g.cut.at} ${g.cut.label} 關門，還有 ${(g.cut.km - km).toFixed(1)} 公里、${clock(left)}`;
       $.cut.className = 'num' + (eta > left ? ' late' : '');
     }
-    $.pace.textContent = pace(b.v); press($.cheat, g.cheat.on);
+    $.pace.textContent = pace(b.v); if ($.cheat) press($.cheat, g.cheat.on);
     const slope = g.grade * 100;
     $.sub.textContent = `${g.cheat.on && g.cheat.pace ? `外掛配速，時速 ${(b.v * 3.6).toFixed(0)} 公里` : `強度 ${Math.round(g.effort * 100)}%`}　心率 ${Math.round(b.hr)}　${slope > 0.7 ? '上坡' : slope < -0.7 ? '下坡' : '平路'} ${Math.abs(slope).toFixed(1)}%`;
     if (document.activeElement !== $.effort || Math.abs($.effort.value / 100 - g.effort) > 0.011) $.effort.value = Math.round(g.effort * 100);
@@ -237,10 +248,10 @@ export class Hud {
     this.#gauge('res', b.reserve, `${Math.round(b.reserve * 100)}%`, 0.5, 0.25);
     $.km.replaceChildren(el('b', { text: km.toFixed(2) }), ` / ${this.plan.length} 公里`);
     $.rank.textContent = `${this.plan.short} 第 ${g.rank} 名，預估完賽 ${clock(g.eta)}`;
-    $.gel.textContent = `吃能量膠 (G)，剩 ${g.gels} 包`; $.gel.disabled = !g.gels;
+    put($.gel, `吃能量膠${touch ? '' : ' (G)'}，剩 ${g.gels} 包`); $.gel.disabled = !g.gels;
     for (const c of $.speeds.children) press(c, parseInt(c.textContent) === g.speed);
     press($.scenic, g.scenic); press($.sound, g.sound); press($.pause, g.paused);
-    $.pause.textContent = g.paused ? '繼續' : '暫停';
+    put($.pause, g.paused ? '繼續' : '暫停'); $.resume.hidden = !g.paused;
     const R = this.course.relief, done = R.up[Math.min(R.n - 1, Math.floor(b.s / R.step))];
     $.climb.textContent = `海拔 ${Math.round(g.y)} m　坡度 ${percent(slope)}　已爬升 ${Math.round(done)} / ${Math.round(R.gain)} m`;
     this.relief.draw(b.s, slope); this.#map(g);
@@ -258,9 +269,9 @@ export class Hud {
     setTimeout(() => { try { work(); } finally { n.style.opacity = 0; setTimeout(() => n.remove(), 700); } }, 420);
   }
   sight(v) {
-    this.n.sightName.textContent = v.name; this.n.sightText.textContent = v.text; this.n.sight.style.opacity = 1;
+    this.n.sightName.textContent = v.name; this.n.sightText.textContent = v.text; this.n.sight.classList.add('on');
     this.sightUntil = performance.now() + 9500; this.hushCoach();
-    clearTimeout(this.sightT); this.sightT = setTimeout(() => (this.n.sight.style.opacity = 0), 9000);
+    clearTimeout(this.sightT); this.sightT = setTimeout(() => this.hushSight(), 9000);
   }
   /** Table of food; `advice` lists what the body is short of. */
   station(st, advice, taken) {
@@ -275,7 +286,7 @@ export class Hud {
       el('div', { className: 'grid' }, ...st.items.map((id, i) => {
         const f = ITEMS[id], good = (advice.includes('water') && f.ml > 60) || (advice.includes('carb') && f.carb > 12) || (advice.includes('na') && f.na > 150) || (advice.includes('cool') && f.cool);
         return el('button', { type: 'button', className: good ? 'good' : '', onclick: () => this.act.take(id) }, `${i + 1}　${f.name}${taken[id] ? ` ×${taken[id]}` : ''}`, el('small', { text: `${what(f)}，${f.sec} 秒` }));
-      })), el('button', { type: 'button', className: 'go', text: '繼續跑 (Enter)', onclick: () => this.act.leave() }));
+      })), el('button', { type: 'button', className: 'go', text: touch ? '繼續跑' : '繼續跑 (Enter)', onclick: () => this.act.leave() }));
   }
 
   #mapBase() {

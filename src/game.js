@@ -20,12 +20,12 @@ export class Game {
     this.world = world; this.hud = hud; this.sound = sound; this.course = world.course;
     this.mode = 'menu'; this.beat = 0; this.scenic = true; this.first = true; this.paused = false;
     this.bob = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.2 : 0.75; this.yaw = 0; this.pitch = 0; this.real = 0; this.phase = 0; this.lane = this.wantLane = 1.6;
-    this.keys = new Set(); this.cheat = HONEST(); this.coaching = true;
+    this.keys = new Set(); this.cheat = HONEST(); this.coaching = true; this.stowed = true;
     this.pos = new THREE.Vector3();
     this.choose('loop');
     this.#input();
     addEventListener('resize', () => world.resize());
-    document.addEventListener('visibilitychange', () => { if (document.hidden && this.mode === 'race') this.paused = true; });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this.mode === 'race') this.pause(true); });
   }
   dirSign() { return 1; }
 
@@ -46,12 +46,14 @@ export class Game {
     this.splits = []; this.seen = new Set(); this.passed = new Set(); this.table = null; this.here = {}; this.yaw = this.pitch = 0; this.rank = 1;
     this.sound.start();
     document.body.classList.remove('bare');
-    this.hud.race(this.course, this.race);
+    this.hud.race(this.course, this.race); this.stow(true);
     this.hud.sight(this.race.sights[0]);
     this.seen.add(this.race.sights[0].name);
     this.draw(true);
   }
   setSpeed(v) { this.speed = v; }
+  /** A pause always shows its way out at once. */
+  pause(v) { this.paused = v; this.hud.n.resume.hidden = !v; }
 
   // ---------- leaving and coming back ----------
   /** Back to the title. The race stays where it is until a new one starts. */
@@ -68,11 +70,31 @@ export class Game {
   resume() {
     if (!this.held) return;
     this.mode = 'race'; this.held = null; this.paused = false; this.stirred = this.real;
-    this.hud.race(this.course, this.race);
+    this.hud.race(this.course, this.race); this.stow(true);
     this.#rules();
     this.draw(true);
   }
   again() { const { level, race } = this.setup; this.start(level, this.speed, race, this.runner); }
+
+  // ---------- panels on a phone ----------
+  /** Put the panels away or bring them back. On a phone only the button or a tap does this: never time, a drag, a pause or a change of view. */
+  stow(v) {
+    this.stowed = v;
+    if (!touch) return;
+    this.hud.stowed(v); this.#calm();
+  }
+  /** A tap on the picture closes whatever is on top of it, the nearest thing first. */
+  #tapped() {
+    const h = this.hud;
+    if (h.panel) h.cheats();
+    else if (this.stowed && h.carded()) { h.hushSight(); h.hushCoach(); }
+    else if (this.stowed && performance.now() - (h.cardGone ?? -1e9) < 700) return; // meant for the card that has just faded
+    else { if (!this.stowed) { h.hushSight(); h.hushCoach(); } this.stow(!this.stowed); }
+  }
+  #calm() {
+    const quiet = touch ? this.stowed : this.first && !this.paused && !this.table && this.real - (this.stirred ?? 0) > 5;
+    document.body.classList.toggle('calm', this.mode === 'race' && quiet);
+  }
 
   // ---------- the running school ----------
   /** The player's body in the words the lessons use; null when no race has been run. */
@@ -113,7 +135,7 @@ export class Game {
     this.passed = new Set(this.race.cutoffs.filter((c) => c.km <= km).map((c) => c.km));
     this.seen = new Set(this.race.sights.filter((v) => v.km < km - 0.2).map((v) => v.name));
     this.count = 0; this.table = this.left = null; this.head = undefined; this.yaw = this.pitch = 0; this.lane = this.wantLane = 1.6;
-    this.hud.n.sight.style.opacity = 0;
+    this.hud.hushSight();
     this.draw(true);
   }
   setEffort(v) { this.effort = clamp(v, 0.3, 1.15); }
@@ -131,7 +153,7 @@ export class Game {
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(k)) e.preventDefault();
       this.keys.add(k); this.stirred = this.real;
       if (e.repeat) return;
-      if (k === ' ') this.paused = !this.paused;
+      if (k === ' ') this.pause(!this.paused);
       if (k === 'c') this.first = !this.first;
       if (k === 'n') this.skip();
       if (k === 'v') { this.bob = this.bob > 0.5 ? 0.2 : 0.75; this.hud.say(this.bob > 0.5 ? '頭部晃動：像真的在跑' : '頭部晃動：少，比較不會暈'); }
@@ -145,19 +167,18 @@ export class Game {
     addEventListener('keyup', (e) => this.keys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key));
     addEventListener('blur', () => this.keys.clear());
     let drag = null, tap = null;
-    view.addEventListener('pointerdown', (e) => { drag = [e.clientX, e.clientY]; tap = { x: e.clientX, y: e.clientY, at: this.real, calm: document.body.classList.contains('calm') }; view.setPointerCapture(e.pointerId); });
+    view.addEventListener('pointerdown', (e) => { drag = [e.clientX, e.clientY]; tap = { x: e.clientX, y: e.clientY, at: e.timeStamp, calm: document.body.classList.contains('calm') }; view.setPointerCapture(e.pointerId); });
     addEventListener('pointermove', () => (this.stirred = this.real));
     view.addEventListener('pointermove', (e) => {
       if (!drag) return;
       this.yaw += (drag[0] - e.clientX) * 0.005; this.pitch = clamp(this.pitch + (drag[1] - e.clientY) * 0.003, -0.7, 0.9);
       drag = [e.clientX, e.clientY]; this.looked = this.real;
     });
-    // a finger's tap on the picture puts the panels away, or brings them back
     view.addEventListener('pointerup', (e) => {
-      if (e.pointerType === 'mouse' || !tap || this.mode !== 'race' || this.real - tap.at > 0.4 || Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 12) return;
-      this.stirred = tap.calm ? this.real : -99;
+      if (e.pointerType === 'mouse' || !tap || this.mode !== 'race' || e.timeStamp - tap.at > 500 || Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 14) return;
+      if (touch) this.#tapped(); else this.stirred = tap.calm ? this.real : -99;
     });
-    for (const n of ['pointerup', 'pointercancel']) view.addEventListener(n, () => (drag = null));
+    for (const n of ['pointerup', 'pointercancel']) view.addEventListener(n, () => (drag = tap = null));
   }
 
   // ---------- food ----------
@@ -200,7 +221,7 @@ export class Game {
     b.events.length = 0;
     if (over) return;
     this.head = undefined; this.yaw = this.pitch = 0; this.lane = this.wantLane = 1.6;
-    this.hud.n.sight.style.opacity = 0;
+    this.hud.hushSight();
     this.draw(true);
   }
   advice() {
@@ -238,7 +259,7 @@ export class Game {
       const n = Math.ceil(this.count - 0.6);
       this.count -= real;
       const m = Math.ceil(this.count - 0.6);
-      if (m !== n) { h.say(m > 0 ? String(m) : touch ? '起跑！點一下畫面就能收起面板' : '起跑！'); this.sound.chime(m <= 0); }
+      if (m !== n) { h.say(m > 0 ? String(m) : touch ? '起跑！調強度按「打開面板」' : '起跑！'); this.sound.chime(m <= 0); }
       if (this.count > 0.6) return;
       if (this.count > 0) this.count = 0;
     }
@@ -411,7 +432,7 @@ export class Game {
       if (!this.drag && this.real - (this.looked ?? -9) > 2.5) { this.yaw *= Math.exp(-real * 1.8); this.pitch *= Math.exp(-real * 1.8); }
     } else if (this.mode === 'menu') { this.preview(false); return; }
     this.draw();
-    document.body.classList.toggle('calm', this.first && this.mode === 'race' && !this.paused && !this.table && this.real - (this.stirred ?? 0) > 5);
+    this.#calm();
     if (this.mode === 'race') this.#show(real);
   }
   #show(real) {

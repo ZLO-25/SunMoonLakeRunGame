@@ -35,7 +35,8 @@ const act = {
   learn: () => game.learn(), runner: () => game.self(), met: () => game.coach?.seen ?? [], coaching: () => game.coaching,
   setCoaching: (v) => { game.coaching = state.coach = v; if (!v) hud.hushCoach(); keep(); },
   skip: () => game.skip(), speed: (v) => game.setSpeed(v), scenic: () => (game.scenic = !game.scenic), camera: () => (game.first = !game.first),
-  sound: () => (game.sound.on = !game.sound.on), pause: () => (game.paused = !game.paused),
+  stow: () => game.stow(!game.stowed),
+  sound: () => (game.sound.on = !game.sound.on), pause: () => game.pause(!game.paused),
   effort: (d) => game.setEffort(game.effort + d), setEffort: (v) => game.setEffort(v), side: (d) => (game.wantLane += d * 0.8 * game.dirSign()),
   take: (id) => game.take(id), leave: () => game.leave(), gel: () => game.gel(),
 };
